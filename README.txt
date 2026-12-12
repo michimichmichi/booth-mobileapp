@@ -99,8 +99,9 @@ D. SPECIFIC TASK AND CONTRIBUTION OF EACH INDIVIDUAL MEMBER
 
    - ProfilePictureScreen: Dynamic initials avatar display derived from
      registered user name.
-   - FaceVerificationScreen (Native-Feature Mockup): Biometric facial recognition
-     radar scan simulation granting verified SafePass status.
+   - FaceVerificationScreen: camera capture is compared locally against the
+     registered profile image; a successful verification is recorded on the
+     authenticated Supabase profile.
    - CommunityScreen: Saved community circles, trusted table hosts, and invite
      code redemption.
    - ProfileScreen: User activity statistics, Face Verification security toggle,
@@ -128,8 +129,8 @@ D. SPECIFIC TASK AND CONTRIBUTION OF EACH INDIVIDUAL MEMBER
      calculation and upfront split-bill commitment.
    - ReservationPassScreen: Confirmed digital reservation ticket with offline QR
      pass check-in.
-   - DummyData Architecture: Centralized mock models (Venues, Table Sessions,
-     Menus, Tickets).
+   - Data Architecture: Supabase is the source of truth and SQLite provides
+     the offline cache for venues, tables, and reservations.
 
 
 PREREQUISITES
@@ -142,3 +143,28 @@ PREREQUISITES
   download, install JDK 25 manually.
 - Internet access on the first Gradle sync so the wrapper and dependencies can
   download.
+
+SUPABASE CONFIGURATION
+------------------------------------------------------------------------------
+
+The Android client reads the public Supabase REST URL and anon key from Gradle
+properties. Add these values to the user Gradle properties file or pass them on
+the Gradle command line. Never put a service-role or secret key in the app.
+
+    SUPABASE_URL=https://your-project.supabase.co
+    SUPABASE_ANON_KEY=your-public-anon-key
+    MAPS_API_KEY=your-Google-Maps-Android-key
+
+Enable both **Maps SDK for Android** (map preview) and the **Geocoding API**
+(the merchant “Find location on Google Maps” button). Restrict the key to the
+BOOTH Android package/SHA-1 and only these APIs.
+
+The REST schema must expose `profiles`, `venues`, `table_sessions`,
+`menu_items`, `reservations`, and `communities`. The `profile-images` storage
+bucket stores camera-captured profile photos. QRIS checkout is a demo
+payment confirmation flow. A production payment gateway webhook is required
+before treating it as bank-verified payment.
+SQLite is used as the offline cache and write queue. A fresh install starts
+empty, reads current data from Supabase when online, and replays queued venue,
+menu, table, review, reservation, and check-in changes after connectivity
+returns. Existing local data is migrated rather than dropped during app updates.

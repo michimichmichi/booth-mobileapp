@@ -4,6 +4,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
@@ -15,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import org.umn.booth.navigation.BoothNavGraph
+import org.umn.booth.data.network.SupabaseClient
 import org.umn.booth.ui.screens.ExploreScreen
 import org.umn.booth.ui.screens.FaceVerificationScreen
 import org.umn.booth.ui.screens.FloorPlanScreen
@@ -29,6 +32,12 @@ import org.umn.booth.ui.theme.BOOTHTheme
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        SupabaseClient.initialize(this)
+        lifecycleScope.launch {
+            // Refresh a persisted Supabase session before screens start making protected
+            // requests. Expired sessions are cleared by the client and require sign-in again.
+            SupabaseClient.refreshSession()
+        }
         enableEdgeToEdge()
         setContent {
             val systemDark = isSystemInDarkTheme()
@@ -80,7 +89,7 @@ fun PreviewRegistration() {
     BOOTHTheme {
         RegistrationScreen(
             onNavigateBack = {},
-            onContinue = {},
+            onContinue = { _, _, _, _ -> },
             onLoginClick = {}
         )
     }
@@ -98,7 +107,7 @@ fun PreviewProfilePicture() {
     }
 }
 
-@Preview(name = "3. Face Verification Mockup", showBackground = true, showSystemUi = true)
+@Preview(name = "3. Face Verification", showBackground = true, showSystemUi = true)
 @Composable
 fun PreviewFaceVerification() {
     BOOTHTheme {
@@ -205,8 +214,8 @@ fun PreviewProfile() {
     BOOTHTheme {
         org.umn.booth.ui.screens.ProfileScreen(
             userInitials = "AR",
-            userName = "Alex Rivera",
-            userEmail = "alex.rivera@example.com",
+            userName = "Your profile",
+            userEmail = "",
             onExploreClick = {},
             onReservationsClick = {},
             onCommunityClick = {},

@@ -13,9 +13,13 @@ data class Venue(
     val priceRange: String,
     val operatingHours: String,
     @DrawableRes val imageRes: Int,
+    val imageUrl: String? = null,
     val amenities: List<String>,
     val activeBoothsCount: Int,
-    val isVerifiedPartner: Boolean = true
+    val isVerifiedPartner: Boolean = false,
+    val latitude: Double = -6.2558,
+    val longitude: Double = 106.6293,
+    val visitorInitials: List<String> = emptyList()
 )
 
 data class TableMember(
@@ -38,7 +42,12 @@ data class TableSession(
     val totalSeats: Int,
     val filledSeats: Int,
     val tags: List<String>,
-    val members: List<TableMember>
+    val members: List<TableMember>,
+    val hostUserId: String? = null,
+    val visibility: String = "PUBLIC",
+    val description: String = "",
+    val openedAt: String? = null,
+    val closedAt: String? = null
 )
 
 data class MenuItem(
@@ -47,7 +56,9 @@ data class MenuItem(
     val category: String,
     val description: String,
     val price: Int,
-    @DrawableRes val imageRes: Int
+    @DrawableRes val imageRes: Int,
+    val venueId: String = "",
+    val imageUrl: String? = null
 )
 
 data class ReservationTicket(
@@ -58,6 +69,23 @@ data class ReservationTicket(
     val assignedSeat: String,
     val isPaid: Boolean,
     val totalAmount: Int,
-    val itemsSummary: String
+    val itemsSummary: String,
+    val status: String = "ACTIVE",
+    val userId: String? = null,
+    val venueId: String? = null
+)
+
+data class CommunityCircle(
+    val id: String,
+    val inviteCode: String,
+    val name: String,
+    val venueId: String,
+    val tableSessionId: String,
+    val venueName: String,
+    val hostName: String,
+    val hostInitials: String,
+    val circleType: String,
+    val memberCount: Int,
+    val nextSession: String
 )
 

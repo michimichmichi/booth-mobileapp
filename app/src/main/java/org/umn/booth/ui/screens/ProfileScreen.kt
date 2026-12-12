@@ -1,5 +1,9 @@
 package org.umn.booth.ui.screens
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,13 +27,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Logout
-import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
@@ -47,10 +48,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +61,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
+import org.umn.booth.data.network.SupabaseClient
+import org.umn.booth.data.model.Venue
+import org.umn.booth.data.repository.BoothRepository
+import coil.compose.AsyncImage
 import org.umn.booth.ui.components.InitialsAvatar
 import org.umn.booth.ui.theme.BoothPrimary
 import org.umn.booth.ui.theme.BoothSuccess
@@ -67,16 +73,39 @@ import org.umn.booth.ui.theme.BoothSuccess
 @Composable
 fun ProfileScreen(
     userInitials: String = "AR",
-    userName: String = "Alex Rivera",
-    userEmail: String = "alex.rivera@example.com",
+    userName: String = "Your profile",
+    userEmail: String = "",
+    profileBitmap: Bitmap? = null,
     onExploreClick: () -> Unit,
     onReservationsClick: () -> Unit,
     onCommunityClick: () -> Unit,
     onSignOutClick: () -> Unit,
+    onMerchantModeClick: () -> Unit = {},
     darkTheme: Boolean = false,
     onDarkThemeChange: (Boolean) -> Unit = {}
 ) {
-    var faceVerificationEnabled by rememberSaveable { mutableStateOf(true) }
+    var faceVerified by remember { mutableStateOf<Boolean?>(null) }
+    val context = LocalContext.current
+    val repository = remember { BoothRepository(context) }
+    var joinedTablesCount by remember { mutableStateOf<Int?>(null) }
+    var hostedTablesCount by remember { mutableStateOf<Int?>(null) }
+    var communityCount by remember { mutableStateOf<Int?>(null) }
+    var savedVenues by remember { mutableStateOf<List<Venue>>(emptyList()) }
+
+    LaunchedEffect(userEmail) {
+        if (SupabaseClient.isAuthenticated()) {
+            val venues = repository.getVenues()
+            val savedIds = context.getSharedPreferences("booth_saved_venues", 0).all
+                .filterValues { it == true }.keys
+            savedVenues = venues.filter { it.id in savedIds }
+            faceVerified = SupabaseClient.getCurrentProfileFaceVerified()
+            val userId = SupabaseClient.currentUserId()
+            joinedTablesCount = repository.getAllReservations().count { it.status != "CANCELLED" }
+            hostedTablesCount = repository.getAllTableSessions().count { it.hostUserId == userId }
+            communityCount = repository.getJoinedCommunityIds().size
+        }
+    }
+    val verificationColor = if (faceVerified == true) BoothSuccess else MaterialTheme.colorScheme.primary
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -162,11 +191,22 @@ fun ProfileScreen(
                             .padding(20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        InitialsAvatar(
-                            initials = userInitials,
-                            size = 72.dp,
-                            backgroundColor = BoothPrimary
-                        )
+                        if (profileBitmap != null) {
+                            Image(
+                                bitmap = profileBitmap.asImageBitmap(),
+                                contentDescription = "Profile Photo",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(72.dp)
+                                    .clip(CircleShape)
+                            )
+                        } else {
+                            InitialsAvatar(
+                                initials = userInitials,
+                                size = 72.dp,
+                                backgroundColor = BoothPrimary
+                            )
+                        }
 
                         Spacer(modifier = Modifier.height(12.dp))
 
@@ -202,19 +242,19 @@ fun ProfileScreen(
 
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
-                                color = BoothSuccess.copy(alpha = 0.12f)
+                                color = verificationColor.copy(alpha = 0.12f)
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = BoothSuccess, modifier = Modifier.size(13.dp))
+                                    Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = verificationColor, modifier = Modifier.size(13.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        text = "SafePass Verified",
+                                        text = if (faceVerified == true) "SafePass Verified" else "Verification pending",
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = BoothSuccess
+                                        color = verificationColor
                                     )
                                 }
                             }
@@ -230,11 +270,11 @@ fun ProfileScreen(
                             horizontalArrangement = Arrangement.SpaceEvenly,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            ProfileStatItem(count = "6", label = "Tables Joined")
+                            ProfileStatItem(count = joinedTablesCount?.toString() ?: "—", label = "Tables Joined")
                             Box(modifier = Modifier.width(1.dp).height(28.dp).background(MaterialTheme.colorScheme.outlineVariant))
-                            ProfileStatItem(count = "2", label = "Tables Hosted")
+                            ProfileStatItem(count = hostedTablesCount?.toString() ?: "—", label = "Tables Hosted")
                             Box(modifier = Modifier.width(1.dp).height(28.dp).background(MaterialTheme.colorScheme.outlineVariant))
-                            ProfileStatItem(count = "3", label = "Circles")
+                            ProfileStatItem(count = communityCount?.toString() ?: "—", label = "Circles")
                         }
                     }
                 }
@@ -242,7 +282,7 @@ fun ProfileScreen(
 
             item {
                 Text(
-                    text = "Account & Security",
+                    text = "Preferences",
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp,
                     color = MaterialTheme.colorScheme.onSurface
@@ -257,39 +297,6 @@ fun ProfileScreen(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
-                        ProfileMenuRow(
-                            icon = Icons.Default.Fingerprint,
-                            title = "Face Verification",
-                            subtitle = if (faceVerificationEnabled) "Face recognition verification active" else "Off",
-                            trailingText = null,
-                            trailing = {
-                                Switch(
-                                    checked = faceVerificationEnabled,
-                                    onCheckedChange = { faceVerificationEnabled = it }
-                                )
-                            }
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.surfaceVariant))
-                        Spacer(modifier = Modifier.height(12.dp))
-                        ProfileMenuRow(
-                            icon = Icons.Default.Notifications,
-                            title = "Table Notifications",
-                            subtitle = "Invites, circle alerts, and pass reminders",
-                            trailingText = "On"
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.surfaceVariant))
-                        Spacer(modifier = Modifier.height(12.dp))
-                        ProfileMenuRow(
-                            icon = Icons.Default.Security,
-                            title = "Privacy & Data",
-                            subtitle = "Control your profile and verification data",
-                            trailingText = null
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.surfaceVariant))
-                        Spacer(modifier = Modifier.height(12.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
@@ -332,6 +339,41 @@ fun ProfileScreen(
 
             item {
                 Text(
+                    text = "Saved Places",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                ) {
+                    if (savedVenues.isEmpty()) {
+                        Text("Your saved cafes and venues will appear here.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
+                    } else {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            savedVenues.forEach { venue ->
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                    AsyncImage(model = venue.imageUrl ?: venue.imageRes, contentDescription = venue.name, contentScale = ContentScale.Crop, modifier = Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)))
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(venue.name, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                                        Text(venue.address, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                Text(
                     text = "Actions",
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp,
@@ -350,7 +392,7 @@ fun ProfileScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { }
+                                .clickable { onMerchantModeClick() }
                                 .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
