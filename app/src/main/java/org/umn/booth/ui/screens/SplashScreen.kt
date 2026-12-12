@@ -28,7 +28,7 @@ fun SplashScreen(
     onTimeout: () -> Unit
 ) {
     LaunchedEffect(Unit) {
-        delay(1800)
+        delay(700)
         onTimeout()
     }
 

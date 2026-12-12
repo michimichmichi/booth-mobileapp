@@ -866,6 +866,7 @@ fun MerchantDashboardScreen(
         var location by remember(showTableEditor) { mutableStateOf("Main floor") }
         var capacity by remember(showTableEditor) { mutableStateOf("4") }
         var purpose by remember(showTableEditor) { mutableStateOf("") }
+        var categories by remember(showTableEditor) { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showTableEditor = false },
             title = { Text("Add floor-plan space") },
@@ -875,6 +876,7 @@ fun MerchantDashboardScreen(
                     OutlinedTextField(location, { location = it }, label = { Text("Area / location") }, singleLine = true)
                     OutlinedTextField(capacity, { capacity = it.filter(Char::isDigit) }, label = { Text("Capacity") }, singleLine = true)
                     OutlinedTextField(purpose, { purpose = it }, label = { Text("What is this space for?") }, singleLine = true)
+                    OutlinedTextField(categories, { categories = it }, label = { Text("Categories for Explore (comma separated)") }, placeholder = { Text("Study, WFC, Quiet") }, singleLine = true)
                 }
             },
             confirmButton = {
@@ -891,7 +893,7 @@ fun MerchantDashboardScreen(
                         hostInitials = "",
                         totalSeats = capacity.toIntOrNull()?.coerceIn(1, 100) ?: 4,
                         filledSeats = 0,
-                        tags = listOf("Published"),
+                        tags = listOf("Published") + categories.split(",").map { it.trim() }.filter { it.isNotBlank() }.distinct(),
                         members = emptyList()
                     )
                     scope.launch {

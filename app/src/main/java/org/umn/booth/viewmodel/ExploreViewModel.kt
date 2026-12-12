@@ -8,6 +8,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import org.umn.booth.data.location.LocationHelper
 import org.umn.booth.data.location.UserLocation
 import org.umn.booth.data.model.Venue
@@ -18,6 +21,7 @@ data class ExploreUiState(
     val filteredVenues: List<Venue> = emptyList(),
     val searchQuery: String = "",
     val selectedCategory: String = "All Hubs",
+    val availableCategories: List<String> = listOf("All Hubs", "WFC Friendly", "Sports & Padel"),
     val isLoading: Boolean = false,
     val isOnline: Boolean = true,
     val userLocation: UserLocation = UserLocation(
@@ -34,26 +38,43 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
 
     private val _uiState = MutableStateFlow(ExploreUiState())
     val uiState: StateFlow<ExploreUiState> = _uiState.asStateFlow()
+    private var locationUpdatesJob: Job? = null
 
     init {
         loadVenues()
         detectLocation()
     }
 
+    /** Refresh the device location while Explore is open so distances stay current. */
+    fun startLocationUpdates(intervalMs: Long = 15_000L) {
+        if (locationUpdatesJob?.isActive == true) return
+        locationUpdatesJob = viewModelScope.launch {
+            while (isActive) {
+                refreshLocation()
+                delay(intervalMs)
+            }
+        }
+    }
+
     fun detectLocation() {
         viewModelScope.launch {
-            _uiState.update { it.copy(isGpsDetecting = true) }
-            val location = LocationHelper.getCurrentLocation(getApplication())
-            _uiState.update { state ->
-                val venuesWithDistances = recalculateDistances(state.venues, location)
-                val filtered = filterVenues(venuesWithDistances, state.searchQuery, state.selectedCategory)
-                state.copy(
-                    userLocation = location,
-                    venues = venuesWithDistances,
-                    filteredVenues = filtered,
-                    isGpsDetecting = false
-                )
-            }
+            refreshLocation()
+        }
+    }
+
+    private suspend fun refreshLocation() {
+        _uiState.update { it.copy(isGpsDetecting = true) }
+        val location = LocationHelper.getCurrentLocation(getApplication())
+        _uiState.update { state ->
+            val venuesWithDistances = recalculateDistances(state.venues, location)
+            val filtered = filterVenues(venuesWithDistances, state.searchQuery, state.selectedCategory)
+            state.copy(
+                userLocation = location,
+                venues = venuesWithDistances,
+                filteredVenues = filtered,
+                availableCategories = categoriesFor(venuesWithDistances),
+                isGpsDetecting = false
+            )
         }
     }
 
@@ -67,6 +88,7 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
                 state.copy(
                     venues = venuesWithDistances,
                     filteredVenues = filtered,
+                    availableCategories = categoriesFor(venuesWithDistances),
                     isLoading = false,
                     isOnline = repository.isOnline() && repository.isBackendConfigured()
                 )
@@ -109,11 +131,21 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
                         venue.category.contains("cafe", ignoreCase = true)
                 "Sports & Padel" -> venue.category.contains("sport", ignoreCase = true) ||
                         venue.category.contains("padel", ignoreCase = true)
-                else -> venue.category.equals(category, ignoreCase = true)
+                else -> venue.category.equals(category, ignoreCase = true) ||
+                        venue.tableCategories.any { it.equals(category, ignoreCase = true) }
             }
             val matchesQuery = venue.name.contains(query, ignoreCase = true) ||
                     venue.address.contains(query, ignoreCase = true)
             matchesCat && matchesQuery
         }
+    }
+
+    private fun categoriesFor(venues: List<Venue>): List<String> {
+        return listOf("All Hubs", "WFC Friendly", "Sports & Padel") +
+                venues.flatMap { it.tableCategories + it.category }
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() }
+                    .distinctBy { it.lowercase() }
+                    .sorted()
     }
 }

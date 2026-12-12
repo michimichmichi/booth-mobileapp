@@ -17,7 +17,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -113,8 +112,7 @@ fun CustomerLoginScreen(
                 enabled = !submitting && email.isNotBlank() && password.isNotBlank(),
                 modifier = Modifier.fillMaxWidth().height(50.dp)
             ) {
-                if (submitting) CircularProgressIndicator(modifier = Modifier.height(20.dp), strokeWidth = 2.dp)
-                else Text("Sign in")
+                Text(if (submitting) "Signing in…" else "Sign in")
             }
             TextButton(onClick = onCreateAccount, modifier = Modifier.align(Alignment.CenterHorizontally)) {
                 Text("Create a customer account")

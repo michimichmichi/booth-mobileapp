@@ -80,6 +80,7 @@ fun ReservationPassScreen(
     onFinishSession: () -> Unit,
     onExploreClick: () -> Unit = onNavigateBack,
     onCommunityClick: () -> Unit = {},
+    onFriendsClick: () -> Unit = {},
     onProfileClick: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -150,36 +151,43 @@ fun ReservationPassScreen(
                 }
                 }
                 NavigationBar(
-                    modifier = Modifier.navigationBarsPadding(),
+                    modifier = Modifier.height(72.dp).navigationBarsPadding(),
                     containerColor = MaterialTheme.colorScheme.surface,
                     tonalElevation = 8.dp
                 ) {
                     NavigationBarItem(
                         selected = false,
                         onClick = onExploreClick,
-                        icon = { Icon(Icons.Default.Search, contentDescription = "Explore") },
-                        label = { Text("Explore", fontSize = 11.sp) },
+                        icon = { Icon(Icons.Default.Search, contentDescription = "Explore", modifier = Modifier.size(18.dp)) },
+                        label = { Text("Explore", fontSize = 9.sp) },
                         colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.primaryContainer)
                     )
                     NavigationBarItem(
                         selected = true,
                         onClick = {},
-                        icon = { Icon(Icons.Default.DateRange, contentDescription = "Reservations") },
-                        label = { Text("Reservations", fontSize = 11.sp) },
+                        icon = { Icon(Icons.Default.DateRange, contentDescription = "Reservations", modifier = Modifier.size(18.dp)) },
+                        label = { Text("Reservations", fontSize = 9.sp) },
                         colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.primaryContainer)
                     )
                     NavigationBarItem(
                         selected = false,
                         onClick = onCommunityClick,
-                        icon = { Icon(Icons.Default.Groups, contentDescription = "Community") },
-                        label = { Text("Community", fontSize = 11.sp) },
+                        icon = { Icon(Icons.Default.Groups, contentDescription = "Community", modifier = Modifier.size(18.dp)) },
+                        label = { Text("Community", fontSize = 9.sp) },
+                        colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.primaryContainer)
+                    )
+                    NavigationBarItem(
+                        selected = false,
+                        onClick = onFriendsClick,
+                        icon = { Icon(Icons.Default.Person, contentDescription = "Friends", modifier = Modifier.size(18.dp)) },
+                        label = { Text("Friends", fontSize = 9.sp) },
                         colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.primaryContainer)
                     )
                     NavigationBarItem(
                         selected = false,
                         onClick = onProfileClick,
-                        icon = { Icon(Icons.Default.Person, contentDescription = "Profile") },
-                        label = { Text("Profile", fontSize = 11.sp) },
+                        icon = { Icon(Icons.Default.Person, contentDescription = "Profile", modifier = Modifier.size(18.dp)) },
+                        label = { Text("Profile", fontSize = 9.sp) },
                         colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.primaryContainer)
                     )
                 }

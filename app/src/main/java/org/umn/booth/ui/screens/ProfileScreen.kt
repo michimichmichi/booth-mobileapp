@@ -1,6 +1,9 @@
 package org.umn.booth.ui.screens
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -32,9 +35,9 @@ import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Storefront
-import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -47,12 +50,16 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,7 +75,11 @@ import org.umn.booth.data.repository.BoothRepository
 import coil.compose.AsyncImage
 import org.umn.booth.ui.components.InitialsAvatar
 import org.umn.booth.ui.theme.BoothPrimary
-import org.umn.booth.ui.theme.BoothSuccess
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 
 @Composable
 fun ProfileScreen(
@@ -79,14 +90,23 @@ fun ProfileScreen(
     onExploreClick: () -> Unit,
     onReservationsClick: () -> Unit,
     onCommunityClick: () -> Unit,
+    onFriendsClick: () -> Unit = {},
     onSignOutClick: () -> Unit,
+    onAccountUpdated: (String, String) -> Unit = { _, _ -> },
     onMerchantModeClick: () -> Unit = {},
     darkTheme: Boolean = false,
     onDarkThemeChange: (Boolean) -> Unit = {}
 ) {
-    var faceVerified by remember { mutableStateOf<Boolean?>(null) }
     val context = LocalContext.current
     val repository = remember { BoothRepository(context) }
+    val scope = rememberCoroutineScope()
+    var displayedProfileBitmap by remember(profileBitmap) { mutableStateOf(profileBitmap) }
+    var showEditAccount by remember { mutableStateOf(false) }
+    var editName by remember(userName) { mutableStateOf(userName) }
+    var editEmail by remember(userEmail) { mutableStateOf(userEmail) }
+    var isSavingAccount by remember { mutableStateOf(false) }
+    var isCheckingPhoto by remember { mutableStateOf(false) }
+    var profileMessage by remember { mutableStateOf<String?>(null) }
     var joinedTablesCount by remember { mutableStateOf<Int?>(null) }
     var hostedTablesCount by remember { mutableStateOf<Int?>(null) }
     var communityCount by remember { mutableStateOf<Int?>(null) }
@@ -98,27 +118,62 @@ fun ProfileScreen(
             val savedIds = context.getSharedPreferences("booth_saved_venues", 0).all
                 .filterValues { it == true }.keys
             savedVenues = venues.filter { it.id in savedIds }
-            faceVerified = SupabaseClient.getCurrentProfileFaceVerified()
             val userId = SupabaseClient.currentUserId()
             joinedTablesCount = repository.getAllReservations().count { it.status != "CANCELLED" }
             hostedTablesCount = repository.getAllTableSessions().count { it.hostUserId == userId }
             communityCount = repository.getJoinedCommunityIds().size
         }
     }
-    val verificationColor = if (faceVerified == true) BoothSuccess else MaterialTheme.colorScheme.primary
+
+    val galleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            val candidate = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+            }.getOrNull()
+            if (candidate == null) {
+                profileMessage = "That image could not be opened."
+            } else if (displayedProfileBitmap == null) {
+                profileMessage = "A registered profile photo is required before changing it."
+            } else {
+                isCheckingPhoto = true
+                profileMessage = "Checking the new photo…"
+                scope.launch {
+                    val comparison = withContext(Dispatchers.Default) {
+                        org.umn.booth.data.ai.FaceMatchEngine.compareFaces(displayedProfileBitmap, candidate)
+                    }
+                    if (!comparison.isMatch) {
+                        isCheckingPhoto = false
+                        profileMessage = "Photo not changed. The face does not match your registered profile."
+                    } else {
+                        val imageUrl = SupabaseClient.uploadProfileImage(userEmail, candidate)
+                        if (imageUrl != null && SupabaseClient.saveProfileAvatar(imageUrl)) {
+                            displayedProfileBitmap = candidate
+                            profileMessage = "Profile photo updated after face matching."
+                        } else {
+                            profileMessage = "Face matched, but the photo could not be saved."
+                        }
+                        isCheckingPhoto = false
+                    }
+                }
+            }
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
             NavigationBar(
+                modifier = Modifier.height(72.dp),
                 containerColor = MaterialTheme.colorScheme.surface,
                 tonalElevation = 8.dp
             ) {
                 NavigationBarItem(
                     selected = false,
                     onClick = onExploreClick,
-                    icon = { Icon(Icons.Default.Search, contentDescription = "Explore") },
-                    label = { Text("Explore", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface) },
+                    icon = { Icon(Icons.Default.Search, contentDescription = "Explore", modifier = Modifier.size(18.dp)) },
+                    label = { Text("Explore", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurface) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = MaterialTheme.colorScheme.primary,
                         selectedTextColor = MaterialTheme.colorScheme.primary,
@@ -130,8 +185,8 @@ fun ProfileScreen(
                 NavigationBarItem(
                     selected = false,
                     onClick = onReservationsClick,
-                    icon = { Icon(Icons.Default.DateRange, contentDescription = "Reservations") },
-                    label = { Text("Reservations", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface) },
+                    icon = { Icon(Icons.Default.DateRange, contentDescription = "Reservations", modifier = Modifier.size(18.dp)) },
+                    label = { Text("Reservations", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurface) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = MaterialTheme.colorScheme.primary,
                         selectedTextColor = MaterialTheme.colorScheme.primary,
@@ -143,8 +198,21 @@ fun ProfileScreen(
                 NavigationBarItem(
                     selected = false,
                     onClick = onCommunityClick,
-                    icon = { Icon(Icons.Default.Groups, contentDescription = "Community") },
-                    label = { Text("Community", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface) },
+                    icon = { Icon(Icons.Default.Groups, contentDescription = "Community", modifier = Modifier.size(18.dp)) },
+                    label = { Text("Community", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurface) },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        unselectedTextColor = MaterialTheme.colorScheme.onSurface,
+                        indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                    )
+                )
+                NavigationBarItem(
+                    selected = false,
+                    onClick = onFriendsClick,
+                    icon = { Icon(Icons.Default.Person, contentDescription = "Friends", modifier = Modifier.size(18.dp)) },
+                    label = { Text("Friends", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurface) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = MaterialTheme.colorScheme.primary,
                         selectedTextColor = MaterialTheme.colorScheme.primary,
@@ -156,8 +224,8 @@ fun ProfileScreen(
                 NavigationBarItem(
                     selected = true,
                     onClick = { },
-                    icon = { Icon(Icons.Default.Person, contentDescription = "Profile") },
-                    label = { Text("Profile", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary) },
+                    icon = { Icon(Icons.Default.Person, contentDescription = "Profile", modifier = Modifier.size(18.dp)) },
+                    label = { Text("Profile", fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = MaterialTheme.colorScheme.primary,
                         selectedTextColor = MaterialTheme.colorScheme.primary,
@@ -191,9 +259,9 @@ fun ProfileScreen(
                             .padding(20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        if (profileBitmap != null) {
+                        if (displayedProfileBitmap != null) {
                             Image(
-                                bitmap = profileBitmap.asImageBitmap(),
+                                bitmap = displayedProfileBitmap!!.asImageBitmap(),
                                 contentDescription = "Profile Photo",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
@@ -226,7 +294,7 @@ fun ProfileScreen(
 
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = MaterialTheme.colorScheme.primaryContainer
@@ -240,24 +308,36 @@ fun ProfileScreen(
                                 )
                             }
 
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = verificationColor.copy(alpha = 0.12f)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = verificationColor, modifier = Modifier.size(13.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = if (faceVerified == true) "SafePass Verified" else "Verification pending",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = verificationColor
-                                    )
-                                }
+                            OutlinedButton(
+                                onClick = { showEditAccount = true },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                modifier = Modifier.height(32.dp),
+                                shape = RoundedCornerShape(10.dp)
+                            ) { Text("Edit account", fontSize = 11.sp) }
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = { galleryLauncher.launch("image/*") },
+                            enabled = !isCheckingPhoto,
+                            modifier = Modifier.fillMaxWidth().height(40.dp),
+                            shape = RoundedCornerShape(11.dp)
+                        ) {
+                            if (isCheckingPhoto) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                Spacer(modifier = Modifier.width(7.dp))
+                                Text("Matching face…", fontSize = 12.sp)
+                            } else {
+                                Text("Change profile photo", fontSize = 12.sp)
                             }
+                        }
+                        profileMessage?.let { message ->
+                            Text(
+                                text = message,
+                                fontSize = 11.sp,
+                                color = if (message.startsWith("Profile photo updated")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 6.dp)
+                            )
                         }
 
                         Spacer(modifier = Modifier.height(20.dp))
@@ -438,6 +518,58 @@ fun ProfileScreen(
                 }
             }
         }
+    }
+
+    if (showEditAccount) {
+        AlertDialog(
+            onDismissRequest = { if (!isSavingAccount) showEditAccount = false },
+            title = { Text("Edit account") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = editName,
+                        onValueChange = { editName = it },
+                        label = { Text("Full name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editEmail,
+                        onValueChange = { editEmail = it },
+                        label = { Text("Email") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (editName.isBlank() || editEmail.isBlank()) return@Button
+                        isSavingAccount = true
+                        scope.launch {
+                            val saved = SupabaseClient.updateCurrentProfile(editName.trim(), editEmail.trim())
+                            isSavingAccount = false
+                            if (saved) {
+                                onAccountUpdated(editName.trim(), editEmail.trim())
+                                showEditAccount = false
+                                profileMessage = "Account details updated."
+                            } else {
+                                profileMessage = "Account details could not be saved."
+                            }
+                        }
+                    },
+                    enabled = !isSavingAccount && editName.isNotBlank() && editEmail.isNotBlank()
+                ) {
+                    if (isSavingAccount) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    else Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditAccount = false }, enabled = !isSavingAccount) { Text("Cancel") }
+            }
+        )
     }
 }
 
