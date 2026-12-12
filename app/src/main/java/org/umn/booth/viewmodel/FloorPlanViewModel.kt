@@ -109,6 +109,7 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
     fun confirmReservation(
         guestName: String,
         guestInitials: String,
+        tableCategories: List<String> = emptyList(),
         onSuccess: (String) -> Unit
     ) {
         viewModelScope.launch {
@@ -148,6 +149,10 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 return@launch
             }
             _uiState.update { it.copy(session = updatedSession) }
+            if (tableCategories.isNotEmpty()) {
+                repository.updateTableTags(currentSession.id, (currentSession.tags + tableCategories).distinct())
+                _uiState.update { it.copy(session = updatedSession.copy(tags = (currentSession.tags + tableCategories).distinct())) }
+            }
 
             // 2. Build the real item summary
             val itemsList = mutableListOf<String>()

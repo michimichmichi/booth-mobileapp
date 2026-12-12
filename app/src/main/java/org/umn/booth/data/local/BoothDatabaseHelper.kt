@@ -646,6 +646,11 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
         db.update(TABLE_SESSIONS, cv, "id = ?", arrayOf(sessionId))
     }
 
+    fun updateTableTags(sessionId: String, tags: List<String>) {
+        val values = ContentValues().apply { put("tags", tags.joinToString("|||")) }
+        writableDatabase.update(TABLE_SESSIONS, values, "id = ?", arrayOf(sessionId))
+    }
+
     fun addTableSession(session: TableSession) {
         val db = writableDatabase
         val cv = ContentValues().apply {

@@ -173,6 +173,12 @@ class BoothRepository(context: Context) {
                         .filter { it.isNotBlank() }
                         .distinct()
                         .take(5)
+                    val tableCategories = remoteSessions
+                        .filter { it.venueId == dto.id }
+                        .flatMap { it.tags }
+                        .map { it.trim() }
+                        .filter { it.isNotBlank() && !it.equals("Published", ignoreCase = true) }
+                        .distinct()
                     Venue(
                         id = dto.id,
                         name = dto.name,
@@ -190,7 +196,8 @@ class BoothRepository(context: Context) {
                         isVerifiedPartner = dto.isVerifiedPartner,
                         latitude = dto.latitude,
                         longitude = dto.longitude,
-                        visitorInitials = visitors
+                        visitorInitials = visitors,
+                        tableCategories = tableCategories
                     )
                 }.forEach(dbHelper::upsertVenue)
             }
@@ -206,7 +213,13 @@ class BoothRepository(context: Context) {
                 .filter { it.isNotBlank() }
                 .distinct()
                 .take(5)
-            venue.copy(visitorInitials = visitors)
+            val tableCategories = cachedSessions
+                .filter { it.venueId == venue.id }
+                .flatMap { it.tags }
+                .map { it.trim() }
+                .filter { it.isNotBlank() && !it.equals("Published", ignoreCase = true) }
+                .distinct()
+            venue.copy(visitorInitials = visitors, tableCategories = tableCategories)
         }
     }
 
@@ -316,6 +329,19 @@ class BoothRepository(context: Context) {
                     circleTitle?.let { put("title", it) }
                 }.toString()
             )
+        }
+    }
+
+    suspend fun updateTableTags(sessionId: String, tags: List<String>) = withContext(Dispatchers.IO) {
+        dbHelper.updateTableTags(sessionId, tags)
+        if (isOnline() && !SupabaseClient.updateTableTags(sessionId, tags)) {
+            dbHelper.enqueueOperation("table-tags-$sessionId", "TABLE_TAGS", JSONObject().apply {
+                put("id", sessionId); put("tags", tags.joinToString("|||"))
+            }.toString())
+        } else if (!isOnline()) {
+            dbHelper.enqueueOperation("table-tags-$sessionId", "TABLE_TAGS", JSONObject().apply {
+                put("id", sessionId); put("tags", tags.joinToString("|||"))
+            }.toString())
         }
     }
 
@@ -502,6 +528,9 @@ class BoothRepository(context: Context) {
                 "RESERVATION_FINISH" -> SupabaseClient.finishReservation(payload.getString("ticket_code"))
                 "TABLE_STATUS" -> SupabaseClient.updateTableStatus(
                     payload.getString("id"), payload.getString("status"), payload.optString("title").takeIf { it.isNotBlank() }
+                )
+                "TABLE_TAGS" -> SupabaseClient.updateTableTags(
+                    payload.getString("id"), payload.optString("tags").split("|||").filter { it.isNotBlank() }
                 )
                 "REVIEW_CREATE" -> SupabaseClient.createReview(
                     payload.getString("venue_id"),

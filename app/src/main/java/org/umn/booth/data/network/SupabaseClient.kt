@@ -79,6 +79,31 @@ object SupabaseClient {
         } catch (_: Exception) { null }
     }
 
+    suspend fun updateCurrentProfile(fullName: String, email: String): Boolean {
+        val userId = currentUserId() ?: return false
+        if (!isConfigured() || fullName.isBlank() || email.isBlank()) return false
+        return try {
+            val authResponse = httpClient.patch("$supabaseUrl/auth/v1/user") {
+                header("apikey", supabaseAnonKey)
+                header("Authorization", "Bearer ${bearerToken()}")
+                contentType(ContentType.Application.Json)
+                setBody(JSONObject().put("email", email.trim()).toString())
+            }
+            if (authResponse.status.value !in 200..299) return false
+            val response = httpClient.patch("$supabaseUrl/rest/v1/profiles?id=eq.$userId") {
+                header("apikey", supabaseAnonKey)
+                header("Authorization", "Bearer ${bearerToken()}")
+                header("Prefer", "return=minimal")
+                contentType(ContentType.Application.Json)
+                setBody(JSONObject().apply {
+                    put("full_name", fullName.trim())
+                    put("email", email.trim())
+                }.toString())
+            }
+            response.status.value in 200..299
+        } catch (_: Exception) { false }
+    }
+
     suspend fun getCurrentProfileAvatarUrl(): String? {
         val userId = currentUserId() ?: return null
         return getProfileAvatarUrl(userId)
@@ -791,6 +816,19 @@ object SupabaseClient {
         } catch (_: Exception) {
             false
         }
+    }
+
+    suspend fun updateTableTags(sessionId: String, tags: List<String>): Boolean {
+        if (!isConfigured() || sessionId.isBlank()) return false
+        return try {
+            val response = httpClient.patch("$supabaseUrl/rest/v1/table_sessions?id=eq.$sessionId") {
+                header("apikey", supabaseAnonKey); header("Authorization", "Bearer ${bearerToken()}")
+                header("Prefer", "return=minimal")
+                contentType(ContentType.Application.Json)
+                setBody(JSONObject().put("tags", JSONArray(tags.distinct())).toString())
+            }
+            response.status.value in 200..299
+        } catch (_: Exception) { false }
     }
 
     suspend fun markReservationPaid(ticketCode: String, amount: Int, itemsSummary: String): Boolean {

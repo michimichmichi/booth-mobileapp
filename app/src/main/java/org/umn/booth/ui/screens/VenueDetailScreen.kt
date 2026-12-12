@@ -82,6 +82,7 @@ fun VenueDetailScreen(
     onBrowseSeatsClick: (String) -> Unit,
     onReservationsClick: () -> Unit = {},
     onCommunityClick: () -> Unit = {},
+    onFriendsClick: () -> Unit = {},
     onProfileClick: () -> Unit = {},
     viewModel: VenueDetailViewModel = viewModel()
 ) {
@@ -113,6 +114,7 @@ fun VenueDetailScreen(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
             NavigationBar(
+                modifier = Modifier.height(72.dp),
                 containerColor = MaterialTheme.colorScheme.surface,
                 tonalElevation = 8.dp
             ) {
@@ -122,8 +124,8 @@ fun VenueDetailScreen(
                         selectedBottomNav = 0
                         onNavigateBack()
                     },
-                    icon = { Icon(Icons.Default.Search, contentDescription = "Explore") },
-                    label = { Text("Explore", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary) },
+                    icon = { Icon(Icons.Default.Search, contentDescription = "Explore", modifier = Modifier.size(18.dp)) },
+                    label = { Text("Explore", fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = MaterialTheme.colorScheme.primary,
                         selectedTextColor = MaterialTheme.colorScheme.primary,
@@ -138,8 +140,8 @@ fun VenueDetailScreen(
                         selectedBottomNav = 1
                         onReservationsClick()
                     },
-                    icon = { Icon(Icons.Default.DateRange, contentDescription = "Reservations") },
-                    label = { Text("Reservations", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface) },
+                    icon = { Icon(Icons.Default.DateRange, contentDescription = "Reservations", modifier = Modifier.size(18.dp)) },
+                    label = { Text("Reservations", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurface) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = MaterialTheme.colorScheme.primary,
                         selectedTextColor = MaterialTheme.colorScheme.primary,
@@ -154,8 +156,8 @@ fun VenueDetailScreen(
                         selectedBottomNav = 2
                         onCommunityClick()
                     },
-                    icon = { Icon(Icons.Default.Groups, contentDescription = "Community") },
-                    label = { Text("Community", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface) },
+                    icon = { Icon(Icons.Default.Groups, contentDescription = "Community", modifier = Modifier.size(18.dp)) },
+                    label = { Text("Community", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurface) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = MaterialTheme.colorScheme.primary,
                         selectedTextColor = MaterialTheme.colorScheme.primary,
@@ -168,10 +170,26 @@ fun VenueDetailScreen(
                     selected = selectedBottomNav == 3,
                     onClick = {
                         selectedBottomNav = 3
+                        onFriendsClick()
+                    },
+                    icon = { Icon(Icons.Default.Person, contentDescription = "Friends", modifier = Modifier.size(18.dp)) },
+                    label = { Text("Friends", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurface) },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        unselectedTextColor = MaterialTheme.colorScheme.onSurface,
+                        indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                    )
+                )
+                NavigationBarItem(
+                    selected = selectedBottomNav == 4,
+                    onClick = {
+                        selectedBottomNav = 4
                         onProfileClick()
                     },
-                    icon = { Icon(Icons.Default.Person, contentDescription = "Profile") },
-                    label = { Text("Profile", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface) },
+                    icon = { Icon(Icons.Default.Person, contentDescription = "Profile", modifier = Modifier.size(18.dp)) },
+                    label = { Text("Profile", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurface) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = MaterialTheme.colorScheme.primary,
                         selectedTextColor = MaterialTheme.colorScheme.primary,

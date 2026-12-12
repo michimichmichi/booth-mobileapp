@@ -19,7 +19,8 @@ data class Venue(
     val isVerifiedPartner: Boolean = false,
     val latitude: Double = -6.2558,
     val longitude: Double = 106.6293,
-    val visitorInitials: List<String> = emptyList()
+    val visitorInitials: List<String> = emptyList(),
+    val tableCategories: List<String> = emptyList()
 )
 
 data class TableMember(

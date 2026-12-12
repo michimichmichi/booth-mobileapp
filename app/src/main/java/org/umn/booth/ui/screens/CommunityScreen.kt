@@ -88,26 +88,19 @@ fun CommunityScreen(
     initialInviteCode: String = "",
     onExploreClick: () -> Unit,
     onReservationsClick: () -> Unit,
+    onFriendsClick: () -> Unit,
     onProfileClick: () -> Unit,
     onCommunityTableClick: (String) -> Unit
 ) {
     var inviteCodeInput by remember { mutableStateOf(initialInviteCode) }
-    var friendCodeInput by remember { mutableStateOf("") }
     var joinSuccessMessage by remember { mutableStateOf<String?>(null) }
-    var friendActionMessage by remember { mutableStateOf<String?>(null) }
-    var friendInviteCode by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val repository = remember { BoothRepository(context) }
     val scope = rememberCoroutineScope()
 
     val joinedCommunities = remember { mutableStateListOf<JoinedCommunity>() }
-    val friends = remember { mutableStateListOf<String>() }
-    var friendProfiles by remember { mutableStateOf<Map<String, Pair<String, String>>>(emptyMap()) }
 
     LaunchedEffect(Unit) {
-        friends.clear()
-        friends.addAll(repository.getFriendUserIds())
-        friendProfiles = repository.getFriendProfiles()
         repository.getJoinedCommunityIds().forEach { id ->
             repository.getCommunityById(id)?.let { community ->
                 joinedCommunities.removeAll { it.id == community.id }
@@ -120,14 +113,15 @@ fun CommunityScreen(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
             NavigationBar(
+                modifier = Modifier.height(72.dp),
                 containerColor = MaterialTheme.colorScheme.surface,
                 tonalElevation = 8.dp
             ) {
                 NavigationBarItem(
                     selected = false,
                     onClick = onExploreClick,
-                    icon = { Icon(Icons.Default.Search, contentDescription = "Explore") },
-                    label = { Text("Explore", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface) },
+                    icon = { Icon(Icons.Default.Search, contentDescription = "Explore", modifier = Modifier.size(18.dp)) },
+                    label = { Text("Explore", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurface) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = MaterialTheme.colorScheme.primary,
                         selectedTextColor = MaterialTheme.colorScheme.primary,
@@ -139,8 +133,8 @@ fun CommunityScreen(
                 NavigationBarItem(
                     selected = false,
                     onClick = onReservationsClick,
-                    icon = { Icon(Icons.Default.DateRange, contentDescription = "Reservations") },
-                    label = { Text("Reservations", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface) },
+                    icon = { Icon(Icons.Default.DateRange, contentDescription = "Reservations", modifier = Modifier.size(18.dp)) },
+                    label = { Text("Reservations", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurface) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = MaterialTheme.colorScheme.primary,
                         selectedTextColor = MaterialTheme.colorScheme.primary,
@@ -152,8 +146,21 @@ fun CommunityScreen(
                 NavigationBarItem(
                     selected = true,
                     onClick = { },
-                    icon = { Icon(Icons.Default.Groups, contentDescription = "Community") },
-                    label = { Text("Community", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary) },
+                    icon = { Icon(Icons.Default.Groups, contentDescription = "Community", modifier = Modifier.size(18.dp)) },
+                    label = { Text("Community", fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary) },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        unselectedTextColor = MaterialTheme.colorScheme.onSurface,
+                        indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                    )
+                )
+                NavigationBarItem(
+                    selected = false,
+                    onClick = onFriendsClick,
+                    icon = { Icon(Icons.Default.Person, contentDescription = "Friends", modifier = Modifier.size(18.dp)) },
+                    label = { Text("Friends", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurface) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = MaterialTheme.colorScheme.primary,
                         selectedTextColor = MaterialTheme.colorScheme.primary,
@@ -165,8 +172,8 @@ fun CommunityScreen(
                 NavigationBarItem(
                     selected = false,
                     onClick = onProfileClick,
-                    icon = { Icon(Icons.Default.Person, contentDescription = "Profile") },
-                    label = { Text("Profile", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface) },
+                    icon = { Icon(Icons.Default.Person, contentDescription = "Profile", modifier = Modifier.size(18.dp)) },
+                    label = { Text("Profile", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurface) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = MaterialTheme.colorScheme.primary,
                         selectedTextColor = MaterialTheme.colorScheme.primary,
@@ -189,95 +196,6 @@ fun CommunityScreen(
         ) {
 
             item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text("Add a friend", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                        Text("Paste an FR- friend code to connect two BOOTH users.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(
-                                value = friendCodeInput,
-                                onValueChange = { friendCodeInput = it.uppercase() },
-                                placeholder = { Text("FR-XXXXXXXX", fontSize = 13.sp) },
-                                modifier = Modifier.weight(1f),
-                                singleLine = true
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Button(onClick = {
-                                scope.launch {
-                                    val code = friendCodeInput.trim()
-                                    friendActionMessage = when {
-                                        code.isBlank() -> "Enter a friend code first."
-                                        !repository.friendInviteExists(code) -> "That friend code is invalid or expired."
-                                        repository.acceptFriendInvite(code, userEmail.ifBlank { userInitials }) -> {
-                                            friends.clear()
-                                            friends.addAll(repository.getFriendUserIds())
-                                            friendProfiles = repository.getFriendProfiles()
-                                            friendCodeInput = ""
-                                            "Friend added."
-                                        }
-                                        else -> "Could not add this friend."
-                                    }
-                                }
-                            }) { Text("Add") }
-                        }
-                        friendActionMessage?.let { Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 6.dp)) }
-                    }
-                }
-            }
-
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text("Invite a friend", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            "Create a single-use referral code and share it with a friend.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 12.sp
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = friendInviteCode ?: "No invite created",
-                                modifier = Modifier.weight(1f),
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Button(
-                                onClick = {
-                                    scope.launch {
-                                        friendInviteCode = repository.createFriendInvite(userEmail.ifBlank { userInitials })
-                                    }
-                                },
-                                enabled = friendInviteCode == null
-                            ) { Text("Create") }
-                        }
-                        if (friendInviteCode != null) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Button(
-                                onClick = {
-                                    val clipboard = context.getSystemService(ClipboardManager::class.java)
-                                    clipboard?.setPrimaryClip(ClipData.newPlainText("BOOTH friend invite", friendInviteCode.orEmpty()))
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) { Text("Copy friend code") }
-                        }
-                    }
-                }
-            }
-
-            item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -298,11 +216,6 @@ fun CommunityScreen(
                         )
                     }
 
-                    InitialsAvatar(
-                        initials = userInitials,
-                        size = 38.dp,
-                        backgroundColor = BoothPrimary
-                    )
                 }
             }
 
@@ -313,32 +226,7 @@ fun CommunityScreen(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f))
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Groups,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(17.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Join a Circle with Code",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
+                    Column(modifier = Modifier.padding(8.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
@@ -346,9 +234,9 @@ fun CommunityScreen(
                             OutlinedTextField(
                                 value = inviteCodeInput,
                                 onValueChange = { inviteCodeInput = it.uppercase() },
-                                placeholder = { Text("Paste a table invite code", fontSize = 13.sp, color = Color(0xFF94A3B8)) },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(10.dp),
+                                placeholder = { Text("Table code", fontSize = 12.sp, color = Color(0xFF94A3B8)) },
+                                modifier = Modifier.weight(1f).height(50.dp),
+                                shape = RoundedCornerShape(12.dp),
                                 singleLine = true,
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedContainerColor = MaterialTheme.colorScheme.surface,
@@ -398,13 +286,15 @@ fun CommunityScreen(
                                         }
                                     }
                                 },
-                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.height(42.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp),
+                                shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = MaterialTheme.colorScheme.primary,
                                     contentColor = MaterialTheme.colorScheme.onPrimary
                                 )
                             ) {
-                                Text("Join Circle", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.onPrimary)
+                                Text("Join", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = MaterialTheme.colorScheme.onPrimary)
                             }
                         }
 
@@ -458,52 +348,6 @@ fun CommunityScreen(
                 )
             }
 
-            item {
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "Saved Table Hosts & Friends",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 17.sp,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if (joinedCommunities.isEmpty() && friends.isEmpty()) {
-                                Text("Hosts and friends you connect with will appear here.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                            }
-                            joinedCommunities.forEach { community ->
-                                SavedHostRow(
-                                    name = community.hostName.ifBlank { "Table host" },
-                                    role = "Host · ${community.venueName}",
-                                    initials = community.hostInitials.ifBlank { "H" },
-                                    rating = "Open table",
-                                    avatarBg = BoothPrimary
-                                )
-                            }
-                            friends.forEach { friendId ->
-                                val friend = friendProfiles[friendId]
-                                val displayName = friend?.first?.takeIf { it.isNotBlank() }
-                                    ?: friend?.second?.substringBefore("@")?.takeIf { it.isNotBlank() }
-                                    ?: "Friend ${friendId.take(8)}"
-                                SavedHostRow(
-                                    name = displayName,
-                                    role = "BOOTH friend",
-                                    initials = displayName.split(" ").filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }.ifBlank { friendId.take(2).uppercase() },
-                                    rating = "Connected",
-                                    avatarBg = BoothSuccess
-                                )
-                            }
-                        }
-                }
-            }
         }
     }
 }

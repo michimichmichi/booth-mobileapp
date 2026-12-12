@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.TableRestaurant
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -44,6 +45,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -105,6 +107,8 @@ fun FloorPlanScreen(
     val isCurrentUserHost = currentSession.hostUserId == SupabaseClient.currentUserId()
 
     var selectedZone by remember { mutableStateOf("All Zones") }
+    var showCategoryDialog by remember { mutableStateOf(false) }
+    var categoryInput by remember { mutableStateOf("") }
     val zones = listOf("All Zones", "Glasshouse", "Indoor Lounge", "Outdoor Canopy")
 
     val subtotal = uiState.subtotal
@@ -156,11 +160,13 @@ fun FloorPlanScreen(
 
                         Button(
                             onClick = {
-                                viewModel.confirmReservation(
-                                    guestName = userName.ifBlank { "Guest ($userInitials)" },
-                                    guestInitials = userInitials
-                                ) {
-                                    onProceedToPreOrder(currentSession.id)
+                                if (currentSession.hostUserId == null && currentSession.hostName.isBlank()) {
+                                    showCategoryDialog = true
+                                } else {
+                                    viewModel.confirmReservation(
+                                        guestName = userName.ifBlank { "Guest ($userInitials)" },
+                                        guestInitials = userInitials
+                                    ) { onProceedToPreOrder(currentSession.id) }
                                 }
                             },
                             enabled = !uiState.isSubmitting,
@@ -636,5 +642,38 @@ fun FloorPlanScreen(
 
             }
         }
+    }
+
+    if (showCategoryDialog) {
+        AlertDialog(
+            onDismissRequest = { showCategoryDialog = false },
+            title = { Text("Open your table") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Add topics so people can find this open table in Explore.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(
+                        value = categoryInput,
+                        onValueChange = { categoryInput = it },
+                        label = { Text("Categories") },
+                        placeholder = { Text("Study, WFC, Social") },
+                        supportingText = { Text("Separate categories with commas", fontSize = 11.sp) },
+                        singleLine = false,
+                        minLines = 2,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    showCategoryDialog = false
+                    viewModel.confirmReservation(
+                        guestName = userName.ifBlank { "Guest ($userInitials)" },
+                        guestInitials = userInitials,
+                        tableCategories = categoryInput.split(",").map { it.trim() }.filter { it.isNotBlank() }.distinct()
+                    ) { onProceedToPreOrder(currentSession.id) }
+                }) { Text("Open table") }
+            },
+            dismissButton = { OutlinedButton(onClick = { showCategoryDialog = false }) { Text("Cancel") } }
+        )
     }
 }

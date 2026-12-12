@@ -128,6 +128,7 @@ fun PreviewExplore() {
             onJoinTableWithCode = {},
             onReservationsClick = {},
             onCommunityClick = {},
+            onFriendsClick = {},
             onProfileClick = {}
         )
     }
@@ -202,6 +203,7 @@ fun PreviewCommunity() {
             userInitials = "AR",
             onExploreClick = {},
             onReservationsClick = {},
+            onFriendsClick = {},
             onProfileClick = {},
             onCommunityTableClick = {}
         )
