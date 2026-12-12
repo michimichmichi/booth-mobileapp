@@ -1,8 +1,18 @@
 package org.umn.booth.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -24,7 +35,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.Button
@@ -57,9 +67,51 @@ import org.umn.booth.ui.theme.BoothSuccess
 fun ProfilePictureScreen(
     userInitials: String = "AR",
     onNavigateBack: () -> Unit,
-    onContinue: () -> Unit
+    onContinue: (Bitmap?) -> Unit
 ) {
     var hasPhotoSelected by remember { mutableStateOf(false) }
+    var capturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    val context = LocalContext.current
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicturePreview()
+    ) { bitmap ->
+        if (bitmap != null) {
+            capturedBitmap = bitmap
+            hasPhotoSelected = true
+        } else {
+            hasPhotoSelected = false
+            capturedBitmap = null
+        }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
+            try {
+                cameraLauncher.launch(null)
+            } catch (e: Exception) {
+                hasPhotoSelected = false
+            }
+        } else {
+            hasPhotoSelected = false
+        }
+    }
+
+    fun openCamera() {
+        val permissionCheck = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA)
+        if (permissionCheck == PackageManager.PERMISSION_GRANTED) {
+            try {
+                cameraLauncher.launch(null)
+            } catch (e: Exception) {
+                hasPhotoSelected = false
+                capturedBitmap = null
+            }
+        } else {
+            permissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -114,7 +166,8 @@ fun ProfilePictureScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Button(
-                        onClick = onContinue,
+                        onClick = { onContinue(capturedBitmap) },
+                        enabled = capturedBitmap != null,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(52.dp),
@@ -139,6 +192,7 @@ fun ProfilePictureScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 8.dp)
         ) {
@@ -220,10 +274,19 @@ fun ProfilePictureScreen(
                     Box(
                         modifier = Modifier
                             .size(136.dp)
-                            .clickable { hasPhotoSelected = !hasPhotoSelected },
+                            .clickable { openCamera() },
                         contentAlignment = Alignment.Center
                     ) {
-                        if (hasPhotoSelected) {
+                        if (capturedBitmap != null) {
+                            Image(
+                                bitmap = capturedBitmap!!.asImageBitmap(),
+                                contentDescription = "Captured Selfie",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(124.dp)
+                                    .clip(CircleShape)
+                            )
+                        } else if (hasPhotoSelected) {
                             InitialsAvatar(
                                 initials = userInitials,
                                 size = 124.dp,
@@ -298,7 +361,7 @@ fun ProfilePictureScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Button(
-                            onClick = { hasPhotoSelected = true },
+                            onClick = { openCamera() },
                             modifier = Modifier
                                 .weight(1f)
                                 .height(46.dp),
@@ -324,32 +387,6 @@ fun ProfilePictureScreen(
                             )
                         }
 
-                        Button(
-                            onClick = { hasPhotoSelected = true },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(46.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.primary
-                            ),
-                            elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.FolderOpen,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(17.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "From Files",
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontSize = 13.sp
-                            )
-                        }
                     }
 
                     Spacer(modifier = Modifier.height(24.dp))

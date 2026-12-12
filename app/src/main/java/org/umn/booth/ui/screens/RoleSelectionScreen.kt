@@ -40,7 +40,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,16 +48,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.launch
 import org.umn.booth.ui.components.BoothLogo
 
 enum class UserRole {
     CUSTOMER,
     MERCHANT
 }
-
-private const val MERCHANT_UNAVAILABLE_MESSAGE =
-    "Merchant sign-up is coming soon."
 
 @Composable
 fun RoleSelectionScreen(
@@ -67,14 +62,6 @@ fun RoleSelectionScreen(
 ) {
     var selectedRole by remember { mutableStateOf(UserRole.CUSTOMER) }
     val snackbarHostState = remember { SnackbarHostState() }
-    val coroutineScope = rememberCoroutineScope()
-
-    fun showMerchantUnavailable() {
-        coroutineScope.launch {
-            snackbarHostState.currentSnackbarData?.dismiss()
-            snackbarHostState.showSnackbar(MERCHANT_UNAVAILABLE_MESSAGE)
-        }
-    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
@@ -103,13 +90,7 @@ fun RoleSelectionScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Button(
-                        onClick = {
-                            if (selectedRole == UserRole.CUSTOMER) {
-                                onContinue(selectedRole)
-                            } else {
-                                showMerchantUnavailable()
-                            }
-                        },
+                        onClick = { onContinue(selectedRole) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(52.dp),
@@ -208,7 +189,6 @@ fun RoleSelectionScreen(
                 isSelected = selectedRole == UserRole.MERCHANT,
                 onClick = {
                     selectedRole = UserRole.MERCHANT
-                    showMerchantUnavailable()
                 }
             )
 

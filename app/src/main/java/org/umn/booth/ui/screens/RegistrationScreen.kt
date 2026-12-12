@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -62,7 +63,7 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun RegistrationScreen(
     onNavigateBack: () -> Unit,
-    onContinue: (String) -> Unit,
+    onContinue: (String, String, String, String) -> Unit,
     onLoginClick: () -> Unit
 ) {
 
@@ -137,13 +138,7 @@ fun RegistrationScreen(
                         onClick = {
                             isSubmitted = true
                             if (isFormValid) {
-                                val resolvedName = fullName.trim()
-                                val initials = resolvedName.split(" ")
-                                    .mapNotNull { it.firstOrNull()?.toString() }
-                                    .take(2)
-                                    .joinToString("")
-                                    .uppercase()
-                                onContinue(if (initials.isNotEmpty()) initials else "AR")
+                                onContinue(fullName.trim(), email.trim(), phone.trim(), password)
                             }
                         },
                         modifier = Modifier
@@ -189,6 +184,7 @@ fun RegistrationScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 8.dp)
         ) {
@@ -223,11 +219,11 @@ fun RegistrationScreen(
                     shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.primaryContainer,
                     modifier = Modifier.clickable {
-                        fullName = "Alex Rivera"
-                        email = "alex.rivera@example.com"
-                        phone = "81234567890"
-                        password = "SecurePassword123!"
-                        agreedToTerms = true
+                        fullName = ""
+                        email = ""
+                        phone = ""
+                        password = ""
+                        agreedToTerms = false
                         isSubmitted = false
                     }
                 ) {
@@ -243,7 +239,7 @@ fun RegistrationScreen(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "Autofill Demo",
+                            text = "Clear form",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary

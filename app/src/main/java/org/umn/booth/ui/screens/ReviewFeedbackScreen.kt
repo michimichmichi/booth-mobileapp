@@ -1,7 +1,6 @@
 package org.umn.booth.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -47,6 +48,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -55,16 +57,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.umn.booth.R
-import org.umn.booth.ui.components.InitialsAvatar
-import org.umn.booth.ui.theme.BoothPrimary
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import org.umn.booth.data.model.ReservationTicket
+import org.umn.booth.data.repository.BoothRepository
 import org.umn.booth.ui.theme.BoothWarning
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -73,12 +74,20 @@ fun ReviewFeedbackScreen(
     onNavigateBack: () -> Unit,
     onSubmitSuccess: () -> Unit
 ) {
-    var overallRating by remember { mutableIntStateOf(5) }
+    var overallRating by remember { mutableIntStateOf(0) }
     var personalFeedback by remember { mutableStateOf("") }
     var addToCommunity by remember { mutableStateOf(true) }
+    val context = LocalContext.current
+    val repository = remember { BoothRepository(context) }
+    val scope = rememberCoroutineScope()
+    var activeReservation by remember { mutableStateOf<ReservationTicket?>(null) }
 
     val selectedCompliments = remember {
-        mutableStateListOf("Friendly & Welcoming", "Productive Work Vibe")
+        mutableStateListOf<String>()
+    }
+
+    LaunchedEffect(Unit) {
+        activeReservation = repository.getLatestReservation()
     }
 
     val availableCompliments = listOf(
@@ -121,10 +130,11 @@ fun ReviewFeedbackScreen(
                         fontSize = 17.sp
                     )
 
-                    InitialsAvatar(
-                        initials = "AR",
-                        size = 36.dp,
-                        backgroundColor = BoothPrimary
+                    Icon(
+                        imageVector = Icons.Default.Person,
+                        contentDescription = "Profile",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(28.dp)
                     )
                 }
             }
@@ -143,7 +153,15 @@ fun ReviewFeedbackScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Button(
-                        onClick = onSubmitSuccess,
+                        onClick = {
+                            val reservation = activeReservation
+                            if (reservation?.venueId != null) {
+                                scope.launch {
+                                    repository.submitReview(reservation.venueId, reservation.ticketCode, overallRating, personalFeedback, selectedCompliments.toList())
+                                    onSubmitSuccess()
+                                }
+                            } else onSubmitSuccess()
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(52.dp),
@@ -151,7 +169,8 @@ fun ReviewFeedbackScreen(
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary
-                        )
+                        ),
+                        enabled = activeReservation != null && overallRating > 0
                     ) {
                         Text(
                             text = "Submit Review & Finish →",
@@ -177,10 +196,25 @@ fun ReviewFeedbackScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+
+            if (activeReservation == null) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Text(
+                        text = "Complete a reservation before leaving a review.",
+                        modifier = Modifier.padding(16.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp
+                    )
+                }
+            }
 
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -194,30 +228,17 @@ fun ReviewFeedbackScreen(
                         .padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(68.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                    Surface(
+                        modifier = Modifier.size(68.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer
                     ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.img_kopi_nako),
-                            contentDescription = "Session",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.9f),
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(4.dp)
-                        ) {
-                            Text(
-                                text = "T-04",
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Storefront,
+                                contentDescription = "Venue",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(28.dp)
                             )
                         }
                     }
@@ -226,7 +247,7 @@ fun ReviewFeedbackScreen(
 
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Afternoon WFC & Tech Chat",
+                            text = activeReservation?.itemsSummary ?: "Your completed reservation",
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.5.sp,
                             color = MaterialTheme.colorScheme.onSurface
@@ -243,7 +264,7 @@ fun ReviewFeedbackScreen(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "Kopi Nako Serpong, Table 04",
+                                text = activeReservation?.venueName ?: "Venue",
                                 fontSize = 11.5.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -259,10 +280,8 @@ fun ReviewFeedbackScreen(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                InitialsAvatar(initials = "SK", size = 18.dp, backgroundColor = BoothPrimary)
-                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "Sarah K. (Table Host)",
+                                    text = "Your feedback from this reservation",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = MaterialTheme.colorScheme.onSurface
@@ -357,7 +376,7 @@ fun ReviewFeedbackScreen(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Cafe Ambience",
+                                text = "Overall rating",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.5.sp,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -365,7 +384,7 @@ fun ReviewFeedbackScreen(
                         }
 
                         Text(
-                            text = "★ 5.0 / 5.0",
+                            text = "★ $overallRating / 5",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = BoothWarning
@@ -378,7 +397,10 @@ fun ReviewFeedbackScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(4.dp)
-                            .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp))
+                            .background(
+                                MaterialTheme.colorScheme.primary.copy(alpha = overallRating / 5f),
+                                RoundedCornerShape(2.dp)
+                            )
                     )
 
                     Spacer(modifier = Modifier.height(18.dp))
@@ -545,7 +567,7 @@ fun ReviewFeedbackScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Get notified when Sarah K. opens a new table.",
+                            text = "Get notified when this host opens a new table.",
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             lineHeight = 15.sp

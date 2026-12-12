@@ -1,0 +1,164 @@
+package org.umn.booth.ui.screens
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.util.UUID
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.launch
+import org.umn.booth.data.repository.BoothRepository
+
+@Composable
+fun PaymentScreen(
+    tableId: String,
+    amount: Int,
+    itemsSummary: String,
+    onNavigateBack: () -> Unit,
+    onPaymentSuccess: () -> Unit
+) {
+    val paymentReference = remember { "BOOTH-${UUID.randomUUID().toString().replace("-", "").take(12).uppercase()}" }
+    val context = LocalContext.current
+    val repository = remember { BoothRepository(context) }
+    val scope = rememberCoroutineScope()
+
+    Scaffold(
+        topBar = {
+            Surface(color = MaterialTheme.colorScheme.background) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onNavigateBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                    Column {
+                        Text("Payment", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                        Text("Secure QRIS checkout", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        },
+        bottomBar = {
+            Surface(modifier = Modifier.fillMaxWidth(), tonalElevation = 8.dp) {
+                Button(
+                    onClick = {
+                        scope.launch {
+                            repository.getActiveReservation()?.let { ticket ->
+                                repository.markReservationPaid(ticket.ticketCode, amount, itemsSummary)
+                            }
+                            onPaymentSuccess()
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().padding(16.dp).height(52.dp),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Icon(Icons.Default.CheckCircle, contentDescription = null)
+                    Spacer(Modifier.size(8.dp))
+                    Text("I’ve completed payment", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(padding).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+            ) {
+                Column(modifier = Modifier.padding(18.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.size(8.dp))
+                        Text("QRIS payment", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text("Scan this one-time code in your banking or e-wallet app.", fontSize = 13.sp)
+                }
+            }
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White)
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(18.dp)) {
+                    Text("AMOUNT", fontSize = 11.sp, color = Color(0xFF64748B), fontWeight = FontWeight.Bold)
+                    Text("Rp ${String.format("%,d", amount).replace(',', '.')}", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF0F172A))
+                    Spacer(Modifier.height(14.dp))
+                    PaymentQrCode(paymentReference, Modifier.size(220.dp))
+                    Spacer(Modifier.height(12.dp))
+                    Icon(Icons.Default.QrCode2, contentDescription = null, tint = Color(0xFF0F172A))
+                    Text(paymentReference, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+                }
+            }
+
+            Text("Table $tableId", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text(itemsSummary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+            Text("This demo confirms payment locally and creates a unique venue check-in pass.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun PaymentQrCode(value: String, modifier: Modifier = Modifier) {
+    val seed = remember(value) { value.fold(0) { total, character -> total * 31 + character.code } }
+    Canvas(modifier.background(Color.White).padding(10.dp)) {
+        val cells = 29
+        val cell = size.minDimension / cells
+        fun finder(row: Int, col: Int): Boolean {
+            val edge = row == 0 || row == 6 || col == 0 || col == 6
+            val center = row in 2..4 && col in 2..4
+            return edge || center
+        }
+        for (row in 0 until cells) for (col in 0 until cells) {
+            val inFinder = when {
+                row < 7 && col < 7 -> finder(row, col)
+                row < 7 && col >= cells - 7 -> finder(row, col - (cells - 7))
+                row >= cells - 7 && col < 7 -> finder(row - (cells - 7), col)
+                else -> ((seed + row * 17 + col * 31) and 3) != 0
+            }
+            if (inFinder) drawRect(Color.Black, Offset(col * cell, row * cell), androidx.compose.ui.geometry.Size(cell * .9f, cell * .9f))
+        }
+    }
+}

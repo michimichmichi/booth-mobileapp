@@ -1,0 +1,523 @@
+package org.umn.booth.data.repository
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.umn.booth.data.local.BoothDatabaseHelper
+import org.umn.booth.data.model.ReservationTicket
+import org.umn.booth.data.model.TableSession
+import org.umn.booth.data.model.Venue
+import org.umn.booth.data.model.CommunityCircle
+import org.umn.booth.data.model.MenuItem
+import org.umn.booth.data.network.SupabaseClient
+import org.umn.booth.R
+import org.json.JSONObject
+
+class BoothRepository(context: Context) {
+    private val dbHelper = BoothDatabaseHelper(context.applicationContext)
+    private val appContext = context.applicationContext
+
+    fun isOnline(): Boolean {
+        val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+        val activeNetwork = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(activeNetwork) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    fun isBackendConfigured(): Boolean = SupabaseClient.isConfigured()
+
+    fun clearPrivateCache() {
+        dbHelper.clearPrivateUserData()
+    }
+
+    suspend fun syncPendingChanges() = withContext(Dispatchers.IO) {
+        if (isOnline()) {
+            syncPendingOperations()
+            syncPendingReservations()
+        }
+    }
+
+    suspend fun getCommunityByInviteCode(code: String): CommunityCircle? = withContext(Dispatchers.IO) {
+        SupabaseClient.getCommunityByInviteCode(code)
+    }
+
+    suspend fun getJoinedCommunityIds(): List<String> = withContext(Dispatchers.IO) {
+        SupabaseClient.getJoinedCommunityIds()
+    }
+
+    suspend fun getCommunityById(id: String): CommunityCircle? = withContext(Dispatchers.IO) {
+        SupabaseClient.getCommunityById(id)
+    }
+
+    suspend fun joinCommunity(id: String): Boolean = withContext(Dispatchers.IO) {
+        SupabaseClient.joinCommunity(id)
+    }
+
+    suspend fun createFriendInvite(inviterKey: String): String? = withContext(Dispatchers.IO) {
+        SupabaseClient.createFriendInvite(inviterKey)
+    }
+
+    suspend fun friendInviteExists(code: String): Boolean = withContext(Dispatchers.IO) {
+        SupabaseClient.friendInviteExists(code)
+    }
+
+    suspend fun acceptFriendInvite(code: String, inviteeKey: String): Boolean = withContext(Dispatchers.IO) {
+        SupabaseClient.acceptFriendInvite(code, inviteeKey)
+    }
+
+    suspend fun getFriendUserIds(): List<String> = withContext(Dispatchers.IO) {
+        SupabaseClient.getFriendUserIds()
+    }
+
+    suspend fun getFriendProfiles(): Map<String, Pair<String, String>> = withContext(Dispatchers.IO) {
+        SupabaseClient.getFriendProfiles()
+    }
+
+    suspend fun checkInReservation(ticketCode: String, venueId: String? = null): Boolean = withContext(Dispatchers.IO) {
+        if (ticketCode.isBlank()) return@withContext false
+        if (isOnline()) {
+            // Only update the offline cache after Supabase authorizes the merchant check-in.
+            val accepted = SupabaseClient.checkInReservation(ticketCode)
+            if (accepted) dbHelper.markReservationCheckedIn(ticketCode)
+            else dbHelper.enqueueOperation(
+                "reservation-checkin-$ticketCode",
+                "RESERVATION_CHECKIN",
+                JSONObject().apply { put("ticket_code", ticketCode); venueId?.let { put("venue_id", it) } }.toString()
+            )
+            accepted
+        } else {
+            // Offline merchant check-in is allowed for the demo; it remains local until the
+            // next sync, but only for a reservation already cached for this venue.
+            val cached = dbHelper.getReservationByCode(ticketCode)
+            if (cached == null || cached.status != "ACTIVE" || (venueId != null && cached.venueId != venueId)) {
+                return@withContext false
+            }
+            dbHelper.markReservationCheckedIn(ticketCode)
+            dbHelper.enqueueOperation(
+                "reservation-checkin-$ticketCode",
+                "RESERVATION_CHECKIN",
+                JSONObject().apply { put("ticket_code", ticketCode); venueId?.let { put("venue_id", it) } }.toString()
+            )
+            true
+        }
+    }
+
+    suspend fun getMenuItemsForVenue(venueId: String): List<MenuItem> = withContext(Dispatchers.IO) {
+        if (isOnline()) {
+            val remote = SupabaseClient.getMenuItems(venueId).orEmpty()
+            remote.forEach(dbHelper::upsertMenuItem)
+            if (remote.isNotEmpty()) return@withContext remote
+        }
+        dbHelper.getMenuItemsForVenue(venueId)
+    }
+
+    suspend fun saveMenuItem(item: MenuItem): Boolean = withContext(Dispatchers.IO) {
+        dbHelper.upsertMenuItem(item)
+        if (isOnline()) {
+            val synced = SupabaseClient.createMenuItem(item)
+            if (!synced) queueMenuUpsert(item)
+            synced
+        } else {
+            queueMenuUpsert(item)
+            true
+        }
+    }
+
+    suspend fun updateMenuItem(item: MenuItem): Boolean = withContext(Dispatchers.IO) {
+        dbHelper.upsertMenuItem(item)
+        if (isOnline()) {
+            val synced = SupabaseClient.updateMenuItem(item)
+            if (!synced) queueMenuUpsert(item)
+            synced
+        } else {
+            queueMenuUpsert(item)
+            true
+        }
+    }
+
+    suspend fun removeMenuItem(item: MenuItem): Boolean = withContext(Dispatchers.IO) {
+        if (isOnline()) {
+            val removed = SupabaseClient.deleteMenuItem(item.id)
+            if (removed) dbHelper.deleteMenuItem(item.id)
+            else queueMenuDelete(item)
+            removed
+        } else {
+            dbHelper.deleteMenuItem(item.id)
+            queueMenuDelete(item)
+            true
+        }
+    }
+
+    suspend fun getMenuItemsForTable(tableId: String): List<MenuItem> = withContext(Dispatchers.IO) {
+        val session = dbHelper.getTableSessionById(tableId)
+        if (session == null) return@withContext emptyList()
+        if (isOnline()) {
+            val remote = SupabaseClient.getMenuItems(session.venueId).orEmpty()
+            remote.forEach(dbHelper::upsertMenuItem)
+            if (remote.isNotEmpty()) return@withContext remote
+        }
+        dbHelper.getMenuItemsForVenue(session.venueId)
+    }
+
+    suspend fun getVenues(): List<Venue> = withContext(Dispatchers.IO) {
+        if (isOnline()) {
+            val remoteSessions = SupabaseClient.getTableSessions().orEmpty()
+            val remoteDtos = SupabaseClient.getVenues()
+            if (!remoteDtos.isNullOrEmpty()) {
+                remoteDtos.map { dto ->
+                    val visitors = remoteSessions
+                        .filter { it.venueId == dto.id }
+                        .flatMap { session -> listOf(session.hostInitials) + session.members.map { it.initials } }
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                        .take(5)
+                    Venue(
+                        id = dto.id,
+                        name = dto.name,
+                        category = dto.category,
+                        address = dto.address,
+                        distanceKm = dto.distanceKm,
+                        rating = dto.rating,
+                        reviewCount = dto.reviewCount,
+                        priceRange = dto.priceRange,
+                        operatingHours = dto.operatingHours,
+                        imageRes = R.drawable.ic_launcher_foreground,
+                        imageUrl = dto.imageUrl,
+                        amenities = dto.amenities,
+                        activeBoothsCount = dto.activeBoothsCount,
+                        isVerifiedPartner = dto.isVerifiedPartner,
+                        latitude = dto.latitude,
+                        longitude = dto.longitude,
+                        visitorInitials = visitors
+                    )
+                }.forEach(dbHelper::upsertVenue)
+            }
+            remoteSessions.forEach(dbHelper::addTableSession)
+            syncPendingOperations()
+            syncPendingReservations()
+        }
+        val cachedSessions = dbHelper.getAllTableSessions()
+        dbHelper.getAllVenues().map { venue ->
+            val visitors = cachedSessions
+                .filter { it.venueId == venue.id }
+                .flatMap { session -> listOf(session.hostInitials) + session.members.map { it.initials } }
+                .filter { it.isNotBlank() }
+                .distinct()
+                .take(5)
+            venue.copy(visitorInitials = visitors)
+        }
+    }
+
+    suspend fun getVenueById(venueId: String): Venue? = withContext(Dispatchers.IO) {
+        dbHelper.getVenueById(venueId)
+    }
+
+    suspend fun updateVenueProfile(venue: Venue): Boolean = withContext(Dispatchers.IO) {
+        if (!isOnline()) {
+            dbHelper.upsertVenue(venue)
+            queueVenueUpdate(venue)
+            return@withContext true
+        }
+        val ok = SupabaseClient.updateVenue(
+            venueId = venue.id,
+            name = venue.name,
+            category = venue.category,
+            address = venue.address,
+            operatingHours = venue.operatingHours,
+            priceRange = venue.priceRange,
+            latitude = venue.latitude,
+            longitude = venue.longitude,
+            amenities = venue.amenities,
+            imageUrl = venue.imageUrl
+        )
+        if (ok) dbHelper.upsertVenue(venue) else queueVenueUpdate(venue)
+        ok
+    }
+
+    suspend fun getTableSessionsForVenue(venueId: String): List<TableSession> = withContext(Dispatchers.IO) {
+        if (isOnline()) {
+            SupabaseClient.getTableSessions()
+                ?.filter { it.venueId == venueId }
+                ?.forEach(dbHelper::addTableSession)
+        }
+        dbHelper.getTableSessionsByVenue(venueId)
+    }
+
+    suspend fun getTableSessionById(sessionId: String): TableSession? = withContext(Dispatchers.IO) {
+        dbHelper.getTableSessionById(sessionId)
+    }
+
+    suspend fun getAllTableSessions(): List<TableSession> = withContext(Dispatchers.IO) {
+        dbHelper.getAllTableSessions()
+    }
+
+    suspend fun getAllReservations(): List<ReservationTicket> = withContext(Dispatchers.IO) {
+        if (isOnline()) syncPendingOperations()
+        SupabaseClient.getReservations()?.forEach { dbHelper.insertOrUpdateReservation(it, syncStatus = "SYNCED") }
+        dbHelper.getAllReservations()
+    }
+
+    suspend fun getReservationsForVenue(venueNameKeyword: String): List<ReservationTicket> = withContext(Dispatchers.IO) {
+        if (isOnline()) syncPendingOperations()
+        SupabaseClient.getReservations()?.forEach { dbHelper.insertOrUpdateReservation(it, syncStatus = "SYNCED") }
+        dbHelper.getReservationsForVenue(venueNameKeyword)
+    }
+
+    suspend fun getReservationByCode(ticketCode: String): ReservationTicket? = withContext(Dispatchers.IO) {
+        getAllReservations().firstOrNull { it.ticketCode == ticketCode }
+    }
+
+    suspend fun getLatestReservation(): ReservationTicket? = withContext(Dispatchers.IO) {
+        dbHelper.getLatestReservation()
+    }
+
+    suspend fun getActiveReservation(): ReservationTicket? = withContext(Dispatchers.IO) {
+        val currentUser = SupabaseClient.currentUserId()
+        getAllReservations().firstOrNull {
+            (currentUser == null || it.userId == currentUser) &&
+                it.status in setOf("ACTIVE", "CHECKED_IN")
+        }
+    }
+
+    suspend fun getReservationHistory(): List<ReservationTicket> = withContext(Dispatchers.IO) {
+        dbHelper.getReservationHistory()
+    }
+
+    suspend fun finishReservation(ticketCode: String) = withContext(Dispatchers.IO) {
+        dbHelper.finishReservation(ticketCode)
+        if (isOnline() && !SupabaseClient.finishReservation(ticketCode)) {
+            dbHelper.enqueueOperation("reservation-finish-$ticketCode", "RESERVATION_FINISH", JSONObject().put("ticket_code", ticketCode).toString())
+        }
+    }
+
+    suspend fun updateTableStatus(sessionId: String, status: String, circleTitle: String?) = withContext(Dispatchers.IO) {
+        dbHelper.updateTableStatus(sessionId, status, circleTitle)
+        if (isOnline()) {
+            if (!SupabaseClient.updateTableStatus(sessionId, status, circleTitle)) {
+                dbHelper.enqueueOperation(
+                    "table-status-$sessionId",
+                    "TABLE_STATUS",
+                    JSONObject().apply {
+                        put("id", sessionId)
+                        put("status", status)
+                        circleTitle?.let { put("title", it) }
+                    }.toString()
+                )
+            }
+        } else {
+            dbHelper.enqueueOperation(
+                "table-status-$sessionId",
+                "TABLE_STATUS",
+                JSONObject().apply {
+                    put("id", sessionId)
+                    put("status", status)
+                    circleTitle?.let { put("title", it) }
+                }.toString()
+            )
+        }
+    }
+
+    suspend fun addTableSession(session: TableSession): Boolean = withContext(Dispatchers.IO) {
+        dbHelper.addTableSession(session)
+        if (isOnline()) {
+            val synced = SupabaseClient.createTableSession(session)
+            if (!synced) queueTableCreate(session)
+            synced
+        } else {
+            queueTableCreate(session)
+            false
+        }
+    }
+
+    suspend fun bookSeat(sessionId: String, seatNumber: Int, guestName: String, guestInitials: String, hostUserId: String? = null): TableSession? = withContext(Dispatchers.IO) {
+        if (isOnline()) {
+            val remoteBooked = SupabaseClient.bookTableSession(sessionId, seatNumber, guestName, guestInitials)
+            if (!remoteBooked) return@withContext null
+        }
+        dbHelper.bookSeat(sessionId, seatNumber, guestName, guestInitials, hostUserId)
+    }
+
+    suspend fun submitReservation(ticket: ReservationTicket): Boolean = withContext(Dispatchers.IO) {
+        if (isOnline()) {
+            val uploaded = SupabaseClient.createReservation(ticket)
+            if (uploaded) {
+                dbHelper.insertOrUpdateReservation(ticket, syncStatus = "SYNCED")
+                return@withContext true
+            }
+        }
+
+        dbHelper.insertOrUpdateReservation(ticket, syncStatus = "PENDING")
+        true
+    }
+
+    suspend fun submitReview(venueId: String, reservationId: String, rating: Int, body: String, tags: List<String>): Boolean = withContext(Dispatchers.IO) {
+        val payload = JSONObject().apply {
+            put("venue_id", venueId)
+            put("reservation_id", reservationId)
+            put("rating", rating.coerceIn(1, 5))
+            put("body", body)
+            put("tags", tags.joinToString("|||"))
+        }
+        val synced = isOnline() && SupabaseClient.createReview(venueId, reservationId, rating, body, tags)
+        if (!synced) {
+            dbHelper.enqueueOperation("review-$reservationId", "REVIEW_CREATE", payload.toString())
+        }
+        synced
+    }
+
+    suspend fun markReservationPaid(ticketCode: String, amount: Int, itemsSummary: String): Boolean = withContext(Dispatchers.IO) {
+        dbHelper.markReservationPaid(ticketCode, amount, itemsSummary)
+        SupabaseClient.markReservationPaid(ticketCode, amount, itemsSummary)
+    }
+
+    suspend fun syncPendingReservations() = withContext(Dispatchers.IO) {
+        if (!isOnline()) return@withContext
+        val pending = dbHelper.getPendingReservations()
+        for (item in pending) {
+            val success = SupabaseClient.createReservation(item)
+            if (success) {
+                dbHelper.markReservationSynced(item.ticketCode)
+            }
+        }
+    }
+
+    private fun queueMenuUpsert(item: MenuItem) {
+        val payload = JSONObject().apply {
+            put("id", item.id)
+            put("venue_id", item.venueId)
+            put("name", item.name)
+            put("category", item.category)
+            put("description", item.description)
+            put("price", item.price)
+            put("image_res", item.imageRes)
+            item.imageUrl?.let { put("image_url", it) }
+        }
+        dbHelper.enqueueOperation("menu-upsert-${item.id}", "MENU_UPSERT", payload.toString())
+    }
+
+    private fun queueMenuDelete(item: MenuItem) {
+        dbHelper.enqueueOperation(
+            "menu-delete-${item.id}",
+            "MENU_DELETE",
+            JSONObject().put("id", item.id).toString()
+        )
+    }
+
+    private fun queueVenueUpdate(venue: Venue) {
+        val payload = JSONObject().apply {
+            put("id", venue.id)
+            put("name", venue.name)
+            put("category", venue.category)
+            put("address", venue.address)
+            put("operating_hours", venue.operatingHours)
+            put("price_range", venue.priceRange)
+            put("latitude", venue.latitude)
+            put("longitude", venue.longitude)
+            put("amenities", venue.amenities.joinToString("|||"))
+            venue.imageUrl?.let { put("image_url", it) }
+        }
+        dbHelper.enqueueOperation("venue-update-${venue.id}", "VENUE_UPDATE", payload.toString())
+    }
+
+    private fun queueTableCreate(session: TableSession) {
+        val payload = JSONObject().apply {
+            put("id", session.id)
+            put("venue_id", session.venueId)
+            put("table_number", session.tableNumber)
+            put("location_area", session.locationArea)
+            put("title", session.title)
+            put("circle_type", session.circleType)
+            put("host_name", session.hostName)
+            put("host_role", session.hostRole)
+            put("host_initials", session.hostInitials)
+            put("total_seats", session.totalSeats)
+            put("filled_seats", session.filledSeats)
+            put("visibility", session.visibility)
+            put("description", session.description)
+            put("tags", session.tags.joinToString("|||"))
+            session.hostUserId?.let { put("host_user_id", it) }
+            session.openedAt?.let { put("opened_at", it) }
+        }
+        dbHelper.enqueueOperation("table-create-${session.id}", "TABLE_CREATE", payload.toString())
+    }
+
+    private suspend fun syncPendingOperations() {
+        if (!isOnline()) return
+        for (operation in dbHelper.getPendingOperations()) {
+            val payload = runCatching { JSONObject(operation.payload) }.getOrNull()
+            if (payload == null) {
+                dbHelper.removeOperation(operation.id)
+                continue
+            }
+            val synced = when (operation.type) {
+                "MENU_UPSERT" -> SupabaseClient.createMenuItem(
+                    MenuItem(
+                        id = payload.getString("id"),
+                        name = payload.getString("name"),
+                        category = payload.optString("category"),
+                        description = payload.optString("description"),
+                        price = payload.optInt("price"),
+                        imageRes = payload.optInt("image_res", R.drawable.ic_launcher_foreground),
+                        venueId = payload.getString("venue_id"),
+                        imageUrl = payload.optString("image_url").takeIf { it.isNotBlank() }
+                    )
+                )
+                "MENU_DELETE" -> SupabaseClient.deleteMenuItem(payload.getString("id"))
+                "VENUE_UPDATE" -> SupabaseClient.updateVenue(
+                    venueId = payload.getString("id"),
+                    name = payload.getString("name"),
+                    category = payload.getString("category"),
+                    address = payload.getString("address"),
+                    operatingHours = payload.getString("operating_hours"),
+                    priceRange = payload.getString("price_range"),
+                    latitude = payload.optDouble("latitude"),
+                    longitude = payload.optDouble("longitude"),
+                    amenities = payload.optString("amenities").split("|||").filter { it.isNotBlank() },
+                    imageUrl = payload.optString("image_url").takeIf { it.isNotBlank() }
+                )
+                "TABLE_CREATE" -> SupabaseClient.createTableSession(
+                    TableSession(
+                        id = payload.getString("id"),
+                        venueId = payload.getString("venue_id"),
+                        tableNumber = payload.getString("table_number"),
+                        locationArea = payload.getString("location_area"),
+                        title = payload.getString("title"),
+                        circleType = payload.getString("circle_type"),
+                        hostName = payload.getString("host_name"),
+                        hostRole = payload.getString("host_role"),
+                        hostInitials = payload.getString("host_initials"),
+                        totalSeats = payload.getInt("total_seats"),
+                        filledSeats = payload.getInt("filled_seats"),
+                        tags = payload.optString("tags").split("|||").filter { it.isNotBlank() },
+                        members = emptyList(),
+                        hostUserId = payload.optString("host_user_id").takeIf { it.isNotBlank() },
+                        visibility = payload.optString("visibility", "PUBLIC"),
+                        description = payload.optString("description"),
+                        openedAt = payload.optString("opened_at").takeIf { it.isNotBlank() }
+                    )
+                )
+                "RESERVATION_CHECKIN" -> SupabaseClient.checkInReservation(payload.getString("ticket_code"))
+                "RESERVATION_FINISH" -> SupabaseClient.finishReservation(payload.getString("ticket_code"))
+                "TABLE_STATUS" -> SupabaseClient.updateTableStatus(
+                    payload.getString("id"), payload.getString("status"), payload.optString("title").takeIf { it.isNotBlank() }
+                )
+                "REVIEW_CREATE" -> SupabaseClient.createReview(
+                    payload.getString("venue_id"),
+                    payload.getString("reservation_id"),
+                    payload.getInt("rating"),
+                    payload.optString("body"),
+                    payload.optString("tags").split("|||").filter { it.isNotBlank() }
+                )
+                else -> true
+            }
+            if (synced) {
+                if (operation.type == "RESERVATION_CHECKIN") {
+                    dbHelper.markReservationCheckedIn(payload.getString("ticket_code"))
+                }
+                dbHelper.removeOperation(operation.id)
+            }
+        }
+    }
+}

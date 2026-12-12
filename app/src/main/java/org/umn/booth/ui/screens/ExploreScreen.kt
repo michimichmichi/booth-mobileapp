@@ -1,5 +1,9 @@
 package org.umn.booth.ui.screens
 
+import android.Manifest
+import androidx.compose.ui.platform.LocalContext
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,17 +29,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Coffee
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.NearMe
-import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SportsTennis
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -54,10 +57,14 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.viewmodel.compose.viewModel
+import coil.compose.AsyncImage
+import org.umn.booth.viewmodel.ExploreViewModel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,7 +74,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.umn.booth.data.DummyData
 import org.umn.booth.data.model.Venue
 import org.umn.booth.ui.components.BoothLogo
 import org.umn.booth.ui.components.InitialsAvatar
@@ -81,21 +87,39 @@ fun ExploreScreen(
     onJoinTableWithCode: (String) -> Unit,
     onReservationsClick: () -> Unit,
     onCommunityClick: () -> Unit,
-    onProfileClick: () -> Unit
+    onProfileClick: () -> Unit,
+    viewModel: ExploreViewModel = viewModel()
 ) {
-    var searchQuery by remember { mutableStateOf("") }
-    var selectedCategory by remember { mutableStateOf("All Hubs") }
+    val uiState by viewModel.uiState.collectAsState()
     var inviteCodeInput by remember { mutableStateOf("") }
     var selectedBottomNav by remember { mutableStateOf(0) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        val isGranted = permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+                permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (isGranted) {
+            viewModel.detectLocation()
+        }
+    }
+
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        if (!org.umn.booth.data.location.LocationHelper.hasLocationPermission(context)) {
+            locationPermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                )
+            )
+        } else {
+            viewModel.detectLocation()
+        }
+    }
 
     val categories = listOf("All Hubs", "WFC Friendly", "Sports & Padel")
-
-    val filteredVenues = DummyData.venues.filter { venue ->
-        val matchesCategory = (selectedCategory == "All Hubs") || (venue.category == selectedCategory)
-        val matchesSearch = venue.name.contains(searchQuery, ignoreCase = true) ||
-                venue.address.contains(searchQuery, ignoreCase = true)
-        matchesCategory && matchesSearch
-    }
+    val filteredVenues = uiState.filteredVenues
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -204,13 +228,6 @@ fun ExploreScreen(
                     }
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = {}) {
-                            Icon(
-                                Icons.Default.Notifications,
-                                contentDescription = "Alerts",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
                         InitialsAvatar(
                             initials = userInitials,
                             size = 36.dp,
@@ -221,41 +238,83 @@ fun ExploreScreen(
             }
 
             item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.NearMe,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column {
-                        Text(
-                            text = "CURRENT LOCATION",
-                            fontSize = 10.sp,
-                            color = Color(0xFF94A3B8),
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.sp
-                        )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "BSD & Gading Serpong",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            if (!org.umn.booth.data.location.LocationHelper.hasLocationPermission(context)) {
+                                locationPermissionLauncher.launch(
+                                    arrayOf(
+                                        Manifest.permission.ACCESS_FINE_LOCATION,
+                                        Manifest.permission.ACCESS_COARSE_LOCATION
+                                    )
+                                )
+                            } else {
+                                viewModel.detectLocation()
+                            }
+                        },
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
                             Icon(
-                                imageVector = Icons.Default.KeyboardArrowDown,
+                                imageVector = Icons.Default.NearMe,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = "CURRENT LOCATION (GPS)",
+                                fontSize = 10.sp,
+                                color = Color(0xFF94A3B8),
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.sp
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = uiState.userLocation.addressName,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Icon(
+                                    imageVector = Icons.Default.KeyboardArrowDown,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (uiState.userLocation.isRealGps) BoothSuccess.copy(alpha = 0.15f) else MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .background(if (uiState.userLocation.isRealGps) BoothSuccess else MaterialTheme.colorScheme.primary, CircleShape)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = if (uiState.isGpsDetecting) "Locating..." else if (uiState.userLocation.isRealGps) "GPS Live" else "Auto (UMN)",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (uiState.userLocation.isRealGps) BoothSuccess else MaterialTheme.colorScheme.primary
                             )
                         }
                     }
@@ -264,16 +323,11 @@ fun ExploreScreen(
 
             item {
                 OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
+                    value = uiState.searchQuery,
+                    onValueChange = { viewModel.onSearchQueryChange(it) },
                     placeholder = { Text("Search cafe, padel court, or circle...", fontSize = 13.sp, color = Color(0xFF94A3B8)) },
                     leadingIcon = {
                         Icon(Icons.Default.Search, contentDescription = null, tint = Color(0xFF94A3B8), modifier = Modifier.size(20.dp))
-                    },
-                    trailingIcon = {
-                        IconButton(onClick = {}) {
-                            Icon(Icons.Default.Tune, contentDescription = "Filter", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-                        }
                     },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
@@ -340,7 +394,7 @@ fun ExploreScreen(
                             OutlinedTextField(
                                 value = inviteCodeInput,
                                 onValueChange = { inviteCodeInput = it.uppercase() },
-                                placeholder = { Text("e.g. BTH-882", fontSize = 13.sp, color = Color(0xFF94A3B8)) },
+                                placeholder = { Text("Enter invite code", fontSize = 13.sp, color = Color(0xFF94A3B8)) },
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(10.dp),
                                 singleLine = true,
@@ -356,8 +410,7 @@ fun ExploreScreen(
 
                             Button(
                                 onClick = {
-                                    val code = if (inviteCodeInput.isNotBlank()) inviteCodeInput else "BTH-882"
-                                    onJoinTableWithCode(code)
+                                    onJoinTableWithCode(inviteCodeInput.trim())
                                 },
                                 shape = RoundedCornerShape(10.dp),
                                 colors = ButtonDefaults.buttonColors(
@@ -375,10 +428,10 @@ fun ExploreScreen(
             item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(categories) { category ->
-                        val isSelected = selectedCategory == category
+                        val isSelected = uiState.selectedCategory == category
                         FilterChip(
                             selected = isSelected,
-                            onClick = { selectedCategory = category },
+                            onClick = { viewModel.onCategorySelect(category) },
                             label = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     if (category == "WFC Friendly") {
@@ -426,26 +479,18 @@ fun ExploreScreen(
                 ) {
                     Column {
                         Text(
-                            text = "Trending Around You",
+                            text = "Venues near you",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
                             fontSize = 18.sp
                         )
                         Text(
-                            text = "Popular tables near you",
+                            text = "Live venues and open tables near you",
                             fontSize = 11.5.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Text(
-                        text = "View All →",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontSize = 13.sp,
-                        modifier = Modifier.clickable {}
-                    )
                 }
             }
 
@@ -464,6 +509,10 @@ private fun VenueCard(
     venue: Venue,
     onBookClick: () -> Unit
 ) {
+    val context = LocalContext.current
+    var isSaved by remember(venue.id) {
+        mutableStateOf(context.getSharedPreferences("booth_saved_venues", 0).getBoolean(venue.id, false))
+    }
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -480,8 +529,8 @@ private fun VenueCard(
                     .fillMaxWidth()
                     .height(180.dp)
             ) {
-                Image(
-                    painter = painterResource(id = venue.imageRes),
+                AsyncImage(
+                    model = venue.imageUrl ?: venue.imageRes,
                     contentDescription = venue.name,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -519,13 +568,19 @@ private fun VenueCard(
                         .padding(12.dp)
                         .align(Alignment.TopEnd)
                         .size(34.dp)
-                        .background(Color.White.copy(alpha = 0.9f), CircleShape),
+                        .background(Color.White.copy(alpha = 0.9f), CircleShape)
+                        .clickable {
+                            val next = !isSaved
+                            isSaved = next
+                            context.getSharedPreferences("booth_saved_venues", 0)
+                                .edit().putBoolean(venue.id, next).apply()
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Default.BookmarkBorder,
-                        contentDescription = "Save",
-                        tint = Color(0xFF1E293B),
+                        imageVector = if (isSaved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                        contentDescription = if (isSaved) "Remove saved venue" else "Save venue",
+                        tint = if (isSaved) BoothPrimary else Color(0xFF1E293B),
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -547,7 +602,7 @@ private fun VenueCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "★ ${venue.rating} (${venue.reviewCount}+)",
+                                text = if (venue.reviewCount > 0) "★ ${venue.rating} (${venue.reviewCount})" else "No reviews yet",
                                 color = Color.White,
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold
@@ -585,13 +640,14 @@ private fun VenueCard(
                     Icon(
                         imageVector = Icons.Default.LocationOn,
                         contentDescription = null,
-                        tint = Color(0xFF94A3B8),
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(14.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "${venue.distanceKm} km • ${venue.address}",
+                        text = "${venue.distanceKm} km away • ${venue.address}",
                         fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -623,22 +679,24 @@ private fun VenueCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Row {
-                            InitialsAvatar(initials = "AL", size = 26.dp, backgroundColor = Color(0xFF3B82F6))
-                            Box(modifier = Modifier.padding(start = 2.dp)) {
-                                InitialsAvatar(initials = "DP", size = 26.dp, backgroundColor = Color(0xFF1E293B))
+                        if (venue.visitorInitials.isNotEmpty()) {
+                            Row {
+                                venue.visitorInitials.take(3).forEachIndexed { index, initials ->
+                                    Box(modifier = Modifier.padding(start = if (index == 0) 0.dp else 2.dp)) {
+                                        InitialsAvatar(initials = initials, size = 26.dp, backgroundColor = if (index % 2 == 0) BoothPrimary else Color(0xFF1E293B))
+                                    }
+                                }
+                                if (venue.visitorInitials.size > 3) {
+                                    Box(
+                                        modifier = Modifier.padding(start = 2.dp).size(26.dp).background(MaterialTheme.colorScheme.outline, CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text("+${venue.visitorInitials.size - 3}", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
                             }
-                            Box(
-                                modifier = Modifier
-                                    .padding(start = 2.dp)
-                                    .size(26.dp)
-                                    .background(MaterialTheme.colorScheme.outline, CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text("+3", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+                            Spacer(modifier = Modifier.width(8.dp))
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "${venue.activeBoothsCount} open tables",
                             fontSize = 11.5.sp,

@@ -39,8 +39,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -53,8 +54,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.umn.booth.data.DummyData
 import org.umn.booth.data.model.MenuItem
+import org.umn.booth.data.repository.BoothRepository
+import androidx.compose.ui.platform.LocalContext
+import coil.compose.AsyncImage
 
 @Composable
 fun PreOrderScreen(
@@ -62,17 +65,20 @@ fun PreOrderScreen(
     onNavigateBack: () -> Unit,
     onConfirmAndPay: (Int, String) -> Unit
 ) {
-    var qtyItem1 by remember { mutableIntStateOf(1) }
-    var qtyItem2 by remember { mutableIntStateOf(1) }
-    var selectedCategory by remember { mutableStateOf("All Items (2)") }
+    val quantities = remember { mutableStateMapOf<String, Int>() }
+    var selectedCategory by remember { mutableStateOf("ALL") }
+    var menuItems by remember { mutableStateOf<List<MenuItem>>(emptyList()) }
+    val context = LocalContext.current
+    val repository = remember { BoothRepository(context) }
 
-    val categories = listOf("All Items (2)", "Signature Coffee", "Pastries & Snacks")
+    LaunchedEffect(tableId) {
+        menuItems = repository.getMenuItemsForTable(tableId)
+    }
 
-    val item1 = DummyData.menuItems[0]
-    val item2 = DummyData.menuItems[1]
-
-    val subtotal = (qtyItem1 * item1.price) + (qtyItem2 * item2.price)
-    val totalItems = qtyItem1 + qtyItem2
+    val categories = listOf("ALL" to "All Items (${menuItems.size})") + menuItems.map { it.category }.distinct().map { it to it }
+    val visibleMenuItems = if (selectedCategory == "ALL") menuItems else menuItems.filter { it.category == selectedCategory }
+    val subtotal = menuItems.sumOf { (quantities[it.id] ?: 0) * it.price }
+    val totalItems = menuItems.sumOf { quantities[it.id] ?: 0 }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -97,13 +103,13 @@ fun PreOrderScreen(
                     Spacer(modifier = Modifier.width(4.dp))
                     Column {
                         Text(
-                            text = "Table 04 • Glasshouse Corner",
+                            text = "Table $tableId",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Pre-Order & Checkout",
+                            text = "Reserve & choose offerings",
                             fontSize = 11.5.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -144,9 +150,11 @@ fun PreOrderScreen(
 
                     Button(
                         onClick = {
-                            val summary = "${item1.name} ($qtyItem1), ${item2.name} ($qtyItem2)"
-                            onConfirmAndPay(subtotal, summary)
+                            val summary = menuItems.filter { (quantities[it.id] ?: 0) > 0 }
+                                .joinToString(", ") { "${it.name} (${quantities[it.id]})" }
+                            onConfirmAndPay(subtotal, summary.ifBlank { "No pre-order" })
                         },
+                        enabled = menuItems.isNotEmpty(),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primary,
@@ -172,7 +180,7 @@ fun PreOrderScreen(
             item {
                 Column {
                     Text(
-                        text = "Pre-Order Food & Drinks",
+                        text = "Venue offerings",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -189,12 +197,12 @@ fun PreOrderScreen(
 
             item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(categories) { category ->
+                    items(categories) { (category, label) ->
                         val isSelected = selectedCategory == category
                         FilterChip(
                             selected = isSelected,
                             onClick = { selectedCategory = category },
-                            label = { Text(category, fontWeight = FontWeight.Medium, fontSize = 12.sp) },
+                            label = { Text(label, fontWeight = FontWeight.Medium, fontSize = 12.sp) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.primary,
                                 selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
@@ -212,40 +220,16 @@ fun PreOrderScreen(
                 }
             }
 
-            item {
-                MenuItemCard(
-                    item = item1,
-                    qty = qtyItem1,
-                    onIncrease = { qtyItem1++ },
-                    onDecrease = { if (qtyItem1 > 0) qtyItem1-- }
-                )
-            }
-
-            item {
-                MenuItemCard(
-                    item = item2,
-                    qty = qtyItem2,
-                    onIncrease = { qtyItem2++ },
-                    onDecrease = { if (qtyItem2 > 0) qtyItem2-- }
-                )
-            }
-
-            item {
-                Button(
-                    onClick = {},
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.primary
-                    ),
-                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Add More", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            if (visibleMenuItems.isEmpty()) {
+                item { Text("Menu items will appear here when this venue publishes its menu.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            } else {
+                items(visibleMenuItems, key = { it.id }) { item ->
+                    MenuItemCard(
+                        item = item,
+                        qty = quantities[item.id] ?: 0,
+                        onIncrease = { quantities[item.id] = (quantities[item.id] ?: 0) + 1 },
+                        onDecrease = { quantities[item.id] = ((quantities[item.id] ?: 0) - 1).coerceAtLeast(0) }
+                    )
                 }
             }
 
@@ -274,14 +258,14 @@ fun PreOrderScreen(
                             Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Pay for Your Order (QRIS)",
+                                    text = "Your order summary",
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Spacer(modifier = Modifier.height(3.dp))
                                 Text(
-                                    text = "You pay only for your own order. Sarah K. covered the Rp 50.000 table deposit.",
+                                    text = "Review your selected offerings before confirming.",
                                     fontSize = 11.5.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     lineHeight = 16.sp
@@ -303,7 +287,7 @@ fun PreOrderScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Pre-Order Subtotal",
+                        text = "Order subtotal",
                                     fontSize = 12.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -342,14 +326,21 @@ private fun MenuItemCard(
                 .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Image(
-                painter = painterResource(id = item.imageRes),
-                contentDescription = item.name,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(68.dp)
-                    .clip(RoundedCornerShape(10.dp))
-            )
+            if (item.imageUrl.isNullOrBlank()) {
+                Image(
+                    painter = painterResource(id = item.imageRes),
+                    contentDescription = item.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(68.dp).clip(RoundedCornerShape(10.dp))
+                )
+            } else {
+                AsyncImage(
+                    model = item.imageUrl,
+                    contentDescription = item.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(68.dp).clip(RoundedCornerShape(10.dp))
+                )
+            }
 
             Spacer(modifier = Modifier.width(12.dp))
 
