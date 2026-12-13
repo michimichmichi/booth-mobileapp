@@ -48,7 +48,10 @@ data class TableSession(
     val visibility: String = "PUBLIC",
     val description: String = "",
     val openedAt: String? = null,
-    val closedAt: String? = null
+    val closedAt: String? = null,
+    val isSport: Boolean = false,
+    val courtPrice: Int = 0,
+    val playerLimit: Int = 0
 )
 
 data class MenuItem(

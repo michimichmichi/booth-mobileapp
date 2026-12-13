@@ -114,8 +114,7 @@ fun BoothNavGraph(
                             val merchantVenue = SupabaseClient.getLinkedMerchantVenue()
                             when {
                                 merchantVenue != null -> Screen.MerchantDashboard.createRoute(merchantVenue)
-                                avatar.isNullOrBlank() -> Screen.ProfilePicture.route
-                                SupabaseClient.getCurrentProfileFaceVerified() == false -> Screen.FaceVerification.route
+                                !avatar.isNullOrBlank() && SupabaseClient.getCurrentProfileFaceVerified() == false -> Screen.FaceVerification.route
                                 else -> Screen.Explore.route
                             }
                         } else Screen.RoleSelection.route
@@ -190,12 +189,7 @@ fun BoothNavGraph(
                         }
                         val avatarUrl = SupabaseClient.getCurrentProfileAvatarUrl()
                         userProfileBitmap = avatarUrl?.let { SupabaseClient.downloadImageBitmap(it) }
-                        if (userProfileBitmap == null) {
-                            Toast.makeText(context, "Add a profile photo to complete your account.", Toast.LENGTH_LONG).show()
-                            navController.navigate(Screen.ProfilePicture.route) {
-                                popUpTo(Screen.CustomerLogin.route) { inclusive = true }
-                            }
-                        } else if (SupabaseClient.getCurrentProfileFaceVerified() == false) {
+                        if (userProfileBitmap != null && SupabaseClient.getCurrentProfileFaceVerified() == false) {
                             navController.navigate(Screen.FaceVerification.route) {
                                 popUpTo(Screen.CustomerLogin.route) { inclusive = true }
                             }
@@ -463,6 +457,11 @@ fun BoothNavGraph(
                 onSwitchBranch = {
                     navController.navigate(Screen.MerchantLogin.route) {
                         popUpTo(Screen.MerchantLogin.route) { inclusive = true }
+                    }
+                },
+                onLogout = {
+                    navController.navigate(Screen.MerchantLogin.route) {
+                        popUpTo(0) { inclusive = true }
                     }
                 },
                 onSwitchToCustomer = {

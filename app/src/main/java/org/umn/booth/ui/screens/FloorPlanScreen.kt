@@ -103,12 +103,16 @@ fun FloorPlanScreen(
         }
         return
     }
+    fun capacityFor(session: TableSession): Int =
+        if (session.isSport && session.playerLimit > 0) session.playerLimit else session.totalSeats
     val selectedSeatNumber = uiState.selectedSeatNumber
     val isCurrentUserHost = currentSession.hostUserId == SupabaseClient.currentUserId()
 
     var selectedZone by remember { mutableStateOf("All Zones") }
     var showCategoryDialog by remember { mutableStateOf(false) }
-    var categoryInput by remember { mutableStateOf("") }
+    var activityDescription by remember { mutableStateOf("") }
+    var sportPlayerLimit by remember { mutableStateOf("") }
+    val isSportSession = currentSession.isSport || currentVenue.category.contains("sport", ignoreCase = true) || currentVenue.category.contains("padel", ignoreCase = true)
     val zones = listOf("All Zones", "Glasshouse", "Indoor Lounge", "Outdoor Canopy")
 
     val subtotal = uiState.subtotal
@@ -153,6 +157,15 @@ fun FloorPlanScreen(
                                 fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
+                            if (currentSession.isSport && currentSession.courtPrice > 0) {
+                                val players = (currentSession.filledSeats + 1).coerceAtLeast(1)
+                                val share = (currentSession.courtPrice + players - 1) / players
+                                Text(
+                                    text = "Court share now: Rp ${String.format("%,d", share).replace(',', '.')} / player",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
                             uiState.errorMessage?.let { message ->
                                 Text(message, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
                             }
@@ -165,7 +178,8 @@ fun FloorPlanScreen(
                                 } else {
                                     viewModel.confirmReservation(
                                         guestName = userName.ifBlank { "Guest ($userInitials)" },
-                                        guestInitials = userInitials
+                                        guestInitials = userInitials,
+                                        sportPlayerLimit = sportPlayerLimit.toIntOrNull()
                                     ) { onProceedToPreOrder(currentSession.id) }
                                 }
                             },
@@ -359,7 +373,7 @@ fun FloorPlanScreen(
                         ) {
                             rowTables.forEach { session ->
                                 val isSelected = session.id == currentSession.id
-                                val isFull = session.filledSeats >= session.totalSeats
+                                val isFull = session.filledSeats >= capacityFor(session)
 
                                 Card(
                                     modifier = Modifier
@@ -392,7 +406,7 @@ fun FloorPlanScreen(
                                                 color = if (isFull) Color(0xFFFEE2E2) else if (isSelected) MaterialTheme.colorScheme.primary else BoothSuccess.copy(alpha = 0.15f)
                                             ) {
                                                 Text(
-                                                    text = if (isFull) "Full" else "${session.filledSeats}/${session.totalSeats}",
+                                                    text = if (isFull) "Full" else "${session.filledSeats}/${capacityFor(session)}",
                                                     fontSize = 10.5.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = if (isFull) Color(0xFFDC2626) else if (isSelected) MaterialTheme.colorScheme.onPrimary else BoothSuccess,
@@ -506,7 +520,7 @@ fun FloorPlanScreen(
                                         color = MaterialTheme.colorScheme.primary
                                     )
                                     Text(
-                                        text = "${currentSession.filledSeats}/${currentSession.totalSeats}",
+                                        text = "${currentSession.filledSeats}/${capacityFor(currentSession)}",
                                         fontSize = 10.sp,
                                         color = MaterialTheme.colorScheme.primary
                                     )
@@ -650,13 +664,23 @@ fun FloorPlanScreen(
             title = { Text("Open your table") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Add topics so people can find this open table in Explore.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Describe the activity people will do at this table or court.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (isSportSession) {
+                        Text("Set the maximum number of players for this court. The court price is split as people join.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        OutlinedTextField(
+                            value = sportPlayerLimit,
+                            onValueChange = { sportPlayerLimit = it.filter(Char::isDigit) },
+                            label = { Text("Maximum players") },
+                            placeholder = { Text("e.g. 8") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                     OutlinedTextField(
-                        value = categoryInput,
-                        onValueChange = { categoryInput = it },
-                        label = { Text("Categories") },
-                        placeholder = { Text("Study, WFC, Social") },
-                        supportingText = { Text("Separate categories with commas", fontSize = 11.sp) },
+                        value = activityDescription,
+                        onValueChange = { activityDescription = it },
+                        label = { Text("Activity description") },
+                        placeholder = { Text("Casual badminton games, study group…") },
                         singleLine = false,
                         minLines = 2,
                         modifier = Modifier.fillMaxWidth()
@@ -669,7 +693,8 @@ fun FloorPlanScreen(
                     viewModel.confirmReservation(
                         guestName = userName.ifBlank { "Guest ($userInitials)" },
                         guestInitials = userInitials,
-                        tableCategories = categoryInput.split(",").map { it.trim() }.filter { it.isNotBlank() }.distinct()
+                        sportPlayerLimit = sportPlayerLimit.toIntOrNull(),
+                        tableCategories = listOf(activityDescription.trim()).filter { it.isNotBlank() }
                     ) { onProceedToPreOrder(currentSession.id) }
                 }) { Text("Open table") }
             },

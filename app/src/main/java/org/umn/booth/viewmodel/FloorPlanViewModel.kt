@@ -57,18 +57,18 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
 
             val venueTables = repository.getTableSessionsForVenue(resolvedVenueId)
             val availableTables = venueTables.filter {
-                it.closedAt == null && it.circleType != "Booked" && it.filledSeats < it.totalSeats
+                it.closedAt == null && it.circleType != "Booked" && it.filledSeats < sessionCapacity(it)
             }
 
             val venue = directVenue ?: repository.getVenueById(resolvedVenueId)
             // Opening a venue starts with an unhosted space so the customer can become its host.
             // Opening an existing table still uses the direct hosted session.
             val session = directSession?.takeIf {
-                it.closedAt == null && it.circleType != "Booked" && it.filledSeats < it.totalSeats
+                it.closedAt == null && it.circleType != "Booked" && it.filledSeats < sessionCapacity(it)
             } ?: availableTables.firstOrNull { it.hostName.isBlank() } ?: availableTables.firstOrNull()
             val remoteMenu = session?.let { repository.getMenuItemsForTable(it.id) }.orEmpty()
 
-            val nextOpenSeat = if (session != null && session.filledSeats < session.totalSeats) {
+            val nextOpenSeat = if (session != null && session.filledSeats < sessionCapacity(session)) {
                 session.filledSeats + 1
             } else 1
 
@@ -87,7 +87,7 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun selectTable(session: TableSession) {
-        val nextOpenSeat = if (session.filledSeats < session.totalSeats) {
+        val nextOpenSeat = if (session.filledSeats < sessionCapacity(session)) {
             session.filledSeats + 1
         } else 1
         _uiState.update {
@@ -110,6 +110,7 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
         guestName: String,
         guestInitials: String,
         tableCategories: List<String> = emptyList(),
+        sportPlayerLimit: Int? = null,
         onSuccess: (String) -> Unit
     ) {
         viewModelScope.launch {
@@ -123,12 +124,23 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 return@launch
             }
             val state = _uiState.value
-            val vName = state.venue?.name ?: run {
+            val venue = state.venue ?: run {
                 _uiState.update { it.copy(isSubmitting = false) }
                 return@launch
             }
+            val vName = venue.name
             val currentSession = state.session ?: run {
                 _uiState.update { it.copy(isSubmitting = false) }
+                return@launch
+            }
+            val sportSession = currentSession.isSport || venue.category.contains("sport", ignoreCase = true) || venue.category.contains("padel", ignoreCase = true)
+            val effectiveSportLimit = if (sportSession) sportPlayerLimit?.coerceAtLeast(1) ?: currentSession.playerLimit else 0
+            if (sportSession && effectiveSportLimit <= 0) {
+                _uiState.update { it.copy(isSubmitting = false, errorMessage = "Set a maximum player limit before opening this sports session.") }
+                return@launch
+            }
+            if (sportSession && effectiveSportLimit > 0 && currentSession.filledSeats >= effectiveSportLimit) {
+                _uiState.update { it.copy(isSubmitting = false, errorMessage = "This sports session has reached its player limit.") }
                 return@launch
             }
             val tNum = currentSession.tableNumber
@@ -136,6 +148,10 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
             // The pass identifier is generated locally so it is available offline, but it is
             // globally unique when it is later uploaded to the reservations table.
             val code = "BTH-${UUID.randomUUID().toString().replace("-", "").take(12).uppercase(Locale.US)}"
+
+            if (sportSession && effectiveSportLimit > 0 && currentSession.playerLimit != effectiveSportLimit) {
+                repository.updateSportsSettings(currentSession.id, effectiveSportLimit, currentSession.courtPrice)
+            }
 
             // 1. Update the actual table session in SQLite & memory:
             val updatedSession = repository.bookSeat(
@@ -161,6 +177,10 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
             }
             val summary = if (itemsList.isNotEmpty()) itemsList.joinToString(", ") else "Seat booking (no pre-order)"
 
+            val playersAfterJoin = if (sportSession) currentSession.filledSeats + 1 else 0
+            val courtShare = if (sportSession && currentSession.courtPrice > 0 && playersAfterJoin > 0) {
+                (currentSession.courtPrice + playersAfterJoin - 1) / playersAfterJoin
+            } else 0
             val ticket = ReservationTicket(
                 ticketCode = code,
                 venueName = vName,
@@ -170,8 +190,8 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 isPaid = false,
                 // Payment is intentionally out of scope for this campus build. Never invent a
                 // seat price when the customer did not order a menu item.
-                totalAmount = state.subtotal,
-                itemsSummary = summary,
+                totalAmount = state.subtotal + courtShare,
+                itemsSummary = if (courtShare > 0) "$summary · Court share Rp ${String.format("%,d", courtShare).replace(',', '.')}" else summary,
                 userId = SupabaseClient.currentUserId(),
                 venueId = state.venue?.id ?: currentSession.venueId
             )
@@ -182,6 +202,9 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
             onSuccess(code)
         }
     }
+
+    private fun sessionCapacity(session: TableSession): Int =
+        if (session.isSport && session.playerLimit > 0) session.playerLimit else session.totalSeats
 
     fun endHostedSession(onFinished: () -> Unit) {
         viewModelScope.launch {

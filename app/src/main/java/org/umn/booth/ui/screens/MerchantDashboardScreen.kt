@@ -60,10 +60,10 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -106,19 +106,24 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import java.util.UUID
 
+private val MERCHANT_PLACE_CATEGORIES = listOf("Cafe", "Restaurant", "Badminton", "Padel", "Tennis")
+private val MENU_CATEGORIES = listOf("Food", "Drinks", "Dessert", "Bakery", "Equipment", "Other")
+
 @Composable
 fun MerchantDashboardScreen(
     venueId: String,
     onNavigateBack: () -> Unit,
     onSwitchToCustomer: () -> Unit,
-    onSwitchBranch: () -> Unit = onNavigateBack
+    onSwitchBranch: () -> Unit = onNavigateBack,
+    onLogout: () -> Unit = onNavigateBack
 ) {
     val context = LocalContext.current
     val repository = remember { BoothRepository(context) }
     val scope = rememberCoroutineScope()
 
     var selectedTab by remember { mutableIntStateOf(0) }
-    var bottomTab by remember { mutableIntStateOf(0) }
+    // Merchant navigation starts on the floor plan; the old Overview tab was removed.
+    var bottomTab by remember { mutableIntStateOf(1) }
     var venue by remember { mutableStateOf<org.umn.booth.data.model.Venue?>(null) }
     var tables by remember { mutableStateOf<List<TableSession>>(emptyList()) }
     var orders by remember { mutableStateOf<List<ReservationTicket>>(emptyList()) }
@@ -141,17 +146,6 @@ fun MerchantDashboardScreen(
                 val bitmap = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
                 if (bitmap != null) {
                     draftVenueImageBitmap = bitmap
-                    val uploadedUrl = org.umn.booth.data.network.SupabaseClient.uploadBusinessImage(
-                        "venue-images", "$venueId/cover", bitmap
-                    )
-                    val current = venue
-                    if (uploadedUrl != null && current != null) {
-                        val edited = current.copy(imageUrl = uploadedUrl)
-                        if (repository.updateVenueProfile(edited)) {
-                            venue = edited
-                            scanMessage = "Venue photo saved"
-                        }
-                    }
                 }
             }
         }
@@ -162,10 +156,6 @@ fun MerchantDashboardScreen(
                 val bitmap = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
                 if (bitmap != null) {
                     draftMenuImageBitmap = bitmap
-                    val uploadedUrl = org.umn.booth.data.network.SupabaseClient.uploadBusinessImage(
-                        "menu-images", "$venueId/menu-${UUID.randomUUID()}", bitmap
-                    )
-                    if (uploadedUrl != null) draftMenuImageUrl = uploadedUrl
                 }
             }
         }
@@ -214,33 +204,16 @@ fun MerchantDashboardScreen(
         refreshData()
     }
 
-    fun toggleTableStatus(table: TableSession) {
-        val nextStatus = when (table.circleType) {
-            "Available" -> "Active Circle"
-            "Active Circle" -> "Booked"
-            else -> "Available"
-        }
-        val nextTitle = when (nextStatus) {
-            "Active Circle" -> "Open Social Circle"
-            "Booked" -> "Reserved Table"
-            else -> "Available for Walk-ins"
-        }
-        scope.launch {
-            repository.updateTableStatus(table.id, nextStatus, nextTitle)
-            refreshData()
-        }
-    }
-
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 8.dp) {
                 val navItems = listOf(
-                    Triple("Overview", Icons.Default.Home, 0),
                     Triple("Floor Plan", Icons.Default.GridOn, 1),
                     Triple("Menu", Icons.Default.MenuBook, 2),
-                    Triple("Reservations", Icons.Default.CalendarMonth, 3),
-                    Triple("Profile", Icons.Default.Person, 4)
+                    Triple("Scan", Icons.Default.QrCodeScanner, 3),
+                    Triple("Reservations", Icons.Default.CalendarMonth, 4),
+                    Triple("Profile", Icons.Default.Person, 5)
                 )
                 navItems.forEach { (label, icon, index) ->
                     NavigationBarItem(
@@ -249,12 +222,20 @@ fun MerchantDashboardScreen(
                             bottomTab = index
                             when (index) {
                                 1 -> selectedTab = 0
-                                2 -> selectedTab = 3
-                                3 -> selectedTab = 2
-                                4 -> { bottomTab = 0; draftVenueImageBitmap = null; showProfileEditor = true }
+                                2 -> { bottomTab = 2; selectedTab = 3 }
+                                3 -> scanReservationQr()
+                                4 -> { bottomTab = 4; selectedTab = 2 }
+                                5 -> { bottomTab = 5; draftVenueImageBitmap = null; showProfileEditor = true }
                             }
                         },
-                        icon = { Icon(icon, contentDescription = label) },
+                        icon = {
+                            if (index == 3) {
+                                Box(
+                                    modifier = Modifier.size(42.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+                                    contentAlignment = Alignment.Center
+                                ) { Icon(icon, contentDescription = label, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(21.dp)) }
+                            } else Icon(icon, contentDescription = label, modifier = Modifier.size(18.dp))
+                        },
                         label = { Text(label, fontSize = 9.sp) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = MaterialTheme.colorScheme.primary,
@@ -292,63 +273,24 @@ fun MerchantDashboardScreen(
                         Column {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = "BOOTH Merchant",
+                                    text = venue?.name ?: "Merchant",
                                     fontSize = 17.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer
-                                ) {
-                                    Text(
-                                        text = venue?.name ?: "Partner Cafe",
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
                             }
                             Text(
-                                text = "${venue?.category ?: "Venue"} • ${venue?.address ?: "Live Tables"}",
+                                text = venue?.address?.takeIf { it.isNotBlank() } ?: "Add your address",
                                 fontSize = 11.5.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Surface(shape = RoundedCornerShape(10.dp), color = BoothSuccess.copy(alpha = 0.16f)) {
-                                Text("Online • Synced", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = BoothSuccess, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
-                            }
                         }
                     }
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { refreshData() }) {
                             Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = MaterialTheme.colorScheme.primary)
-                        }
-                        IconButton(onClick = { draftVenueImageBitmap = null; showProfileEditor = true }, enabled = venue != null) {
-                            Icon(Icons.Default.Edit, contentDescription = "Edit venue profile", tint = MaterialTheme.colorScheme.primary)
-                        }
-                        OutlinedButton(
-                            onClick = onSwitchBranch,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.height(34.dp),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)
-                        ) {
-                            Text("Switch Cafe", fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
-                        }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Button(
-                            onClick = onSwitchToCustomer,
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.primary
-                            ),
-                            modifier = Modifier.height(34.dp),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)
-                        ) {
-                            Text("Customer", fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -412,54 +354,8 @@ fun MerchantDashboardScreen(
                 }
             }
 
-            if (bottomTab == 0) {
-                item {
-                    Text("Quick actions", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { scanReservationQr() }, modifier = Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp), shape = RoundedCornerShape(12.dp)) {
-                            Icon(Icons.Default.QrCodeScanner, null, Modifier.size(15.dp)); Spacer(Modifier.width(3.dp)); Text("Scan QR", fontSize = 10.sp)
-                        }
-                        OutlinedButton(onClick = { showTableEditor = true }, modifier = Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp), shape = RoundedCornerShape(12.dp)) {
-                            Icon(Icons.Default.Add, null, Modifier.size(15.dp)); Spacer(Modifier.width(3.dp)); Text("Add space", fontSize = 10.sp)
-                        }
-                        OutlinedButton(onClick = { editingMenu = null; draftMenuImageUrl = null; draftMenuImageBitmap = null; showMenuEditor = true }, modifier = Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp), shape = RoundedCornerShape(12.dp)) {
-                            Icon(Icons.Default.MenuBook, null, Modifier.size(15.dp)); Spacer(Modifier.width(3.dp)); Text("Menu", fontSize = 10.sp)
-                        }
-                    }
-                }
-                item {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Recent reservations", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                        Text("${orders.size} total", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
-                    }
-                }
-                if (orders.isEmpty()) {
-                    item { Text("Reservations scanned at this venue will appear here.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                } else {
-                    items(orders.take(3)) { order ->
-                        Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline), shape = RoundedCornerShape(14.dp)) {
-                            Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(order.ticketCode, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                    Text("${order.areaName} · ${order.assignedSeat}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Surface(shape = RoundedCornerShape(8.dp), color = if (order.status == "CHECKED_IN") BoothSuccess.copy(alpha = .18f) else MaterialTheme.colorScheme.primaryContainer) {
-                                    Text(order.status.replace('_', ' '), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if (order.status == "CHECKED_IN") BoothSuccess else BoothPrimary, modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Tab Selector
             item {
-                if (bottomTab != 0) {
-                OutlinedButton(onClick = { scanReservationQr() }, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Scan customer QR to check in")
-                }
+                if (bottomTab == 4) {
                 scanMessage?.let { message -> Text(message, color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp)) }
                 scannedCustomerLabel?.let { label ->
                     Card(
@@ -489,34 +385,6 @@ fun MerchantDashboardScreen(
                 }
             }
 
-            // Tab Selector
-            item {
-                if (bottomTab != 0) {
-                TabRow(
-                    selectedTabIndex = selectedTab,
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    contentColor = MaterialTheme.colorScheme.primary
-                ) {
-                    Tab(
-                        selected = selectedTab == 0,
-                        onClick = { selectedTab = 0 },
-                        text = { Text("Floor Plan Map", fontWeight = FontWeight.SemiBold, fontSize = 12.sp) }
-                    )
-                    Tab(
-                        selected = selectedTab == 1,
-                        onClick = { selectedTab = 1 },
-                        text = { Text("Tables List (${tables.size})", fontWeight = FontWeight.SemiBold, fontSize = 12.sp) }
-                    )
-                    Tab(
-                        selected = selectedTab == 2,
-                        onClick = { selectedTab = 2 },
-                        text = { Text("Live Orders (${orders.size})", fontWeight = FontWeight.SemiBold, fontSize = 12.sp) }
-                    )
-                    Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text("Menu", fontWeight = FontWeight.SemiBold, fontSize = 12.sp) })
-                }
-                }
-            }
-
             // TAB 0: INTERACTIVE MERCHANT FLOOR PLAN MAP
             if (bottomTab != 0 && selectedTab == 0) {
                 item {
@@ -532,11 +400,7 @@ fun MerchantDashboardScreen(
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            Text(
-                                text = "Tap table to toggle status",
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Text("${tables.size} spaces", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
 
                         Spacer(modifier = Modifier.height(10.dp))
@@ -581,8 +445,7 @@ fun MerchantDashboardScreen(
 
                                     Card(
                                         modifier = Modifier
-                                            .weight(1f)
-                                            .clickable { toggleTableStatus(table) },
+                                            .weight(1f),
                                         shape = RoundedCornerShape(16.dp),
                                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                                         border = BorderStroke(2.dp, statusColor.copy(alpha = 0.6f))
@@ -642,12 +505,7 @@ fun MerchantDashboardScreen(
                                                     fontWeight = FontWeight.Bold,
                                                     color = if (table.filledSeats >= table.totalSeats) Color.Red else MaterialTheme.colorScheme.primary
                                                 )
-                                                Text(
-                                                    text = "Tap to switch ↻",
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = statusColor
-                                                )
+                                                Text("Status is customer-controlled", fontSize = 10.sp, color = statusColor)
                                             }
                                         }
                                     }
@@ -722,24 +580,19 @@ fun MerchantDashboardScreen(
                                 )
                             }
 
-                            Button(
-                                onClick = { toggleTableStatus(table) },
+                            Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = when (table.circleType) {
-                                        "Active Circle" -> BoothPrimary
-                                        "Booked" -> Color(0xFFF59E0B)
-                                        else -> BoothSuccess
-                                    }
-                                ),
-                                modifier = Modifier.height(34.dp)
+                                color = when (table.circleType) {
+                                    "Active Circle" -> BoothPrimary.copy(alpha = .15f)
+                                    "Booked" -> Color(0xFFF59E0B).copy(alpha = .15f)
+                                    else -> BoothSuccess.copy(alpha = .15f)
+                                }
                             ) {
-                                Text(
-                                    text = table.circleType,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
+                                Text(table.circleType, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = when (table.circleType) {
+                                    "Active Circle" -> BoothPrimary
+                                    "Booked" -> Color(0xFFF59E0B)
+                                    else -> BoothSuccess
+                                }, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp))
                             }
                         }
                     }
@@ -849,11 +702,29 @@ fun MerchantDashboardScreen(
                         Button(onClick = { editingMenu = null; draftMenuImageUrl = null; draftMenuImageBitmap = null; showMenuEditor = true }, modifier = Modifier.height(36.dp)) { Icon(Icons.Default.Add, null, Modifier.size(15.dp)); Text("Add item") }
                     }
                 }
-                items(menuItems) { item ->
-                    Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
-                        Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Column(modifier = Modifier.weight(1f)) { Text(item.name, fontWeight = FontWeight.Bold); Text("${item.category} · Rp ${String.format("%,d", item.price).replace(',', '.')}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); Text(item.description, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                            Row { IconButton(onClick = { editingMenu = item; draftMenuImageUrl = item.imageUrl; draftMenuImageBitmap = null; showMenuEditor = true }) { Icon(Icons.Default.Edit, "Edit") }; IconButton(onClick = { scope.launch { repository.removeMenuItem(item); refreshData() } }) { Icon(Icons.Default.DeleteOutline, "Archive") } }
+                val groupedMenu = menuItems.groupBy { it.category.ifBlank { "Other" } }
+                groupedMenu.toSortedMap().forEach { (categoryName, categoryItems) ->
+                    item { Text(categoryName, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 6.dp)) }
+                    items(categoryItems) { menuItem ->
+                        Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
+                            Row(modifier = Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (!menuItem.imageUrl.isNullOrBlank()) {
+                                    AsyncImage(model = menuItem.imageUrl, contentDescription = menuItem.name, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.size(72.dp).clip(RoundedCornerShape(10.dp)))
+                                } else {
+                                    Box(modifier = Modifier.size(72.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Default.MenuBook, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(menuItem.name, fontWeight = FontWeight.Bold)
+                                    Text("Rp ${String.format("%,d", menuItem.price).replace(',', '.')}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(menuItem.description, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                                }
+                                Row {
+                                    IconButton(onClick = { editingMenu = menuItem; draftMenuImageUrl = menuItem.imageUrl; draftMenuImageBitmap = null; showMenuEditor = true }) { Icon(Icons.Default.Edit, "Edit") }
+                                    IconButton(onClick = { scope.launch { repository.removeMenuItem(menuItem); refreshData() } }) { Icon(Icons.Default.DeleteOutline, "Archive") }
+                                }
+                            }
                         }
                     }
                 }
@@ -866,7 +737,8 @@ fun MerchantDashboardScreen(
         var location by remember(showTableEditor) { mutableStateOf("Main floor") }
         var capacity by remember(showTableEditor) { mutableStateOf("4") }
         var purpose by remember(showTableEditor) { mutableStateOf("") }
-        var categories by remember(showTableEditor) { mutableStateOf("") }
+        var courtPrice by remember(showTableEditor) { mutableStateOf("") }
+        val isSportVenue = venue?.category?.contains("sport", ignoreCase = true) == true || venue?.category?.contains("padel", ignoreCase = true) == true
         AlertDialog(
             onDismissRequest = { showTableEditor = false },
             title = { Text("Add floor-plan space") },
@@ -876,7 +748,9 @@ fun MerchantDashboardScreen(
                     OutlinedTextField(location, { location = it }, label = { Text("Area / location") }, singleLine = true)
                     OutlinedTextField(capacity, { capacity = it.filter(Char::isDigit) }, label = { Text("Capacity") }, singleLine = true)
                     OutlinedTextField(purpose, { purpose = it }, label = { Text("What is this space for?") }, singleLine = true)
-                    OutlinedTextField(categories, { categories = it }, label = { Text("Categories for Explore (comma separated)") }, placeholder = { Text("Study, WFC, Quiet") }, singleLine = true)
+                    if (isSportVenue) {
+                        OutlinedTextField(courtPrice, { courtPrice = it.filter(Char::isDigit) }, label = { Text("Court price (IDR per session)") }, singleLine = true)
+                    }
                 }
             },
             confirmButton = {
@@ -893,8 +767,10 @@ fun MerchantDashboardScreen(
                         hostInitials = "",
                         totalSeats = capacity.toIntOrNull()?.coerceIn(1, 100) ?: 4,
                         filledSeats = 0,
-                        tags = listOf("Published") + categories.split(",").map { it.trim() }.filter { it.isNotBlank() }.distinct(),
-                        members = emptyList()
+                        tags = listOf("Published"),
+                        members = emptyList(),
+                        isSport = isSportVenue,
+                        courtPrice = courtPrice.toIntOrNull()?.coerceAtLeast(0) ?: 0
                     )
                     scope.launch {
                         val synced = repository.addTableSession(newSession)
@@ -915,6 +791,7 @@ fun MerchantDashboardScreen(
     if (showMenuEditor) {
         var name by remember(showMenuEditor, editingMenu) { mutableStateOf(editingMenu?.name.orEmpty()) }
         var category by remember(showMenuEditor, editingMenu) { mutableStateOf(editingMenu?.category.orEmpty()) }
+        var categoryMenuExpanded by remember(showMenuEditor, editingMenu) { mutableStateOf(false) }
         var description by remember(showMenuEditor, editingMenu) { mutableStateOf(editingMenu?.description.orEmpty()) }
         var price by remember(showMenuEditor, editingMenu) { mutableStateOf(editingMenu?.price?.toString().orEmpty()) }
         AlertDialog(
@@ -923,7 +800,23 @@ fun MerchantDashboardScreen(
             text = {
                 Column(modifier = Modifier.imePadding().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(name, { name = it }, label = { Text("Name") })
-                    OutlinedTextField(category, { category = it }, label = { Text("Category") })
+                    Box {
+                        OutlinedButton(
+                            onClick = { categoryMenuExpanded = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text(category.ifBlank { "Select menu category" }, color = if (category.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+                                Text("▾", fontSize = 18.sp, color = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                        DropdownMenu(expanded = categoryMenuExpanded, onDismissRequest = { categoryMenuExpanded = false }) {
+                            MENU_CATEGORIES.forEach { option ->
+                                DropdownMenuItem(text = { Text(option) }, onClick = { category = option; categoryMenuExpanded = false })
+                            }
+                        }
+                    }
                     OutlinedTextField(description, { description = it }, label = { Text("Description") })
                     OutlinedTextField(price, { price = it.filter(Char::isDigit) }, label = { Text("Price (IDR)") })
                     if (draftMenuImageBitmap != null) {
@@ -948,8 +841,13 @@ fun MerchantDashboardScreen(
             },
             confirmButton = {
                 Button(onClick = {
-                    val item = MenuItem(editingMenu?.id ?: "menu-${UUID.randomUUID()}", name.trim(), category.trim(), description.trim(), price.toIntOrNull() ?: 0, org.umn.booth.R.drawable.ic_launcher_foreground, venueId, draftMenuImageUrl)
                     scope.launch {
+                        val imageUrl = if (draftMenuImageBitmap != null) {
+                            org.umn.booth.data.network.SupabaseClient.uploadBusinessImage(
+                                "menu-images", "$venueId/menu-${editingMenu?.id ?: UUID.randomUUID()}", draftMenuImageBitmap!!
+                            ) ?: draftMenuImageUrl
+                        } else draftMenuImageUrl
+                        val item = MenuItem(editingMenu?.id ?: "menu-${UUID.randomUUID()}", name.trim(), category.trim(), description.trim(), price.toIntOrNull() ?: 0, org.umn.booth.R.drawable.ic_launcher_foreground, venueId, imageUrl)
                         if (editingMenu == null) repository.saveMenuItem(item) else repository.updateMenuItem(item)
                         showMenuEditor = false
                         refreshData()
@@ -964,6 +862,7 @@ fun MerchantDashboardScreen(
         val current = venue!!
         var name by remember(showProfileEditor, current.id) { mutableStateOf(current.name) }
         var category by remember(showProfileEditor, current.id) { mutableStateOf(current.category) }
+        var categoryMenuExpanded by remember(showProfileEditor, current.id) { mutableStateOf(false) }
         var address by remember(showProfileEditor, current.id) { mutableStateOf(current.address) }
         var hours by remember(showProfileEditor, current.id) { mutableStateOf(current.operatingHours) }
         var priceRange by remember(showProfileEditor, current.id) { mutableStateOf(current.priceRange) }
@@ -971,16 +870,37 @@ fun MerchantDashboardScreen(
         var longitude by remember(showProfileEditor, current.id) { mutableStateOf(current.longitude.toString()) }
         var isFindingLocation by remember(showProfileEditor, current.id) { mutableStateOf(false) }
         var locationMessage by remember(showProfileEditor, current.id) { mutableStateOf<String?>(null) }
-        AlertDialog(
-            onDismissRequest = { showProfileEditor = false },
-            title = { Text("Venue profile") },
-            text = {
+        Surface(
+            modifier = Modifier.fillMaxSize().statusBarsPadding(),
+            color = MaterialTheme.colorScheme.background
+        ) {
+            Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Venue profile", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                }
                 Column(
-                    modifier = Modifier.imePadding().verticalScroll(rememberScrollState()),
+                    modifier = Modifier.weight(1f).imePadding().verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedTextField(name, { name = it }, label = { Text("Business name") }, singleLine = true)
-                    OutlinedTextField(category, { category = it }, label = { Text("Category") }, singleLine = true)
+                    Box {
+                        OutlinedTextField(
+                            value = category,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Place type") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().clickable { categoryMenuExpanded = true }
+                        )
+                        DropdownMenu(
+                            expanded = categoryMenuExpanded,
+                            onDismissRequest = { categoryMenuExpanded = false }
+                        ) {
+                            MERCHANT_PLACE_CATEGORIES.forEach { option ->
+                                DropdownMenuItem(text = { Text(option) }, onClick = { category = option; categoryMenuExpanded = false })
+                            }
+                        }
+                    }
                     OutlinedTextField(address, { address = it }, label = { Text("Address") }, singleLine = true)
                     OutlinedButton(
                         onClick = {
@@ -1043,24 +963,41 @@ fun MerchantDashboardScreen(
                     ) { Marker(state = MarkerState(position = mapPoint), title = name) }
                     Text("Enter an address and tap Find location to place the venue automatically.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    val edited = current.copy(
-                        name = name.trim(), category = category.trim(), address = address.trim(),
-                        operatingHours = hours.trim(), priceRange = priceRange.trim(),
-                        latitude = latitude.toDoubleOrNull() ?: current.latitude,
-                        longitude = longitude.toDoubleOrNull() ?: current.longitude
-                    )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { showProfileEditor = false }, modifier = Modifier.weight(1f)) { Text("Cancel") }
+                    Button(onClick = {
                     scope.launch {
+                        val imageUrl = if (draftVenueImageBitmap != null) {
+                            org.umn.booth.data.network.SupabaseClient.uploadBusinessImage("venue-images", "$venueId/cover", draftVenueImageBitmap!!)
+                        } else current.imageUrl
+                        val edited = current.copy(
+                            name = name.trim(), category = category.trim(), address = address.trim(),
+                            operatingHours = hours.trim(), priceRange = priceRange.trim(),
+                            latitude = latitude.toDoubleOrNull() ?: current.latitude,
+                            longitude = longitude.toDoubleOrNull() ?: current.longitude,
+                            imageUrl = imageUrl
+                        )
                         val saved = repository.updateVenueProfile(edited)
                         scanMessage = if (saved) "Venue profile saved" else "Could not save venue profile"
                         if (saved) venue = edited
                         showProfileEditor = false
                     }
-                }, enabled = name.isNotBlank() && address.isNotBlank()) { Text("Save") }
-            },
-            dismissButton = { OutlinedButton(onClick = { showProfileEditor = false }) { Text("Cancel") } }
-        )
+                    }, enabled = name.isNotBlank() && address.isNotBlank(), modifier = Modifier.weight(1f)) { Text("Save") }
+                }
+                OutlinedButton(
+                    onClick = {
+                        scope.launch {
+                            org.umn.booth.data.network.SupabaseClient.signOut()
+                            showProfileEditor = false
+                            onLogout()
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Log out")
+                }
+            }
+        }
     }
 }

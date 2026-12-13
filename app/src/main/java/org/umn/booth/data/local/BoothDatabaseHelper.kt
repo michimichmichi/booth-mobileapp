@@ -16,7 +16,7 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
 
     companion object {
         private const val DATABASE_NAME = "booth_offline.db"
-        private const val DATABASE_VERSION = 8
+        private const val DATABASE_VERSION = 9
 
         const val TABLE_VENUES = "venues"
         const val TABLE_SESSIONS = "table_sessions"
@@ -83,6 +83,9 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
                 description TEXT NOT NULL DEFAULT '',
                 opened_at TEXT,
                 closed_at TEXT,
+                is_sport INTEGER NOT NULL DEFAULT 0,
+                court_price INTEGER NOT NULL DEFAULT 0,
+                player_limit INTEGER NOT NULL DEFAULT 0,
                 tags TEXT NOT NULL,
                 members TEXT NOT NULL
             )
@@ -138,6 +141,11 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
         if (oldVersion < 8) {
             runCatching { db.execSQL("ALTER TABLE $TABLE_SESSIONS ADD COLUMN opened_at TEXT") }
             runCatching { db.execSQL("ALTER TABLE $TABLE_SESSIONS ADD COLUMN closed_at TEXT") }
+        }
+        if (oldVersion < 9) {
+            runCatching { db.execSQL("ALTER TABLE $TABLE_SESSIONS ADD COLUMN is_sport INTEGER NOT NULL DEFAULT 0") }
+            runCatching { db.execSQL("ALTER TABLE $TABLE_SESSIONS ADD COLUMN court_price INTEGER NOT NULL DEFAULT 0") }
+            runCatching { db.execSQL("ALTER TABLE $TABLE_SESSIONS ADD COLUMN player_limit INTEGER NOT NULL DEFAULT 0") }
         }
     }
 
@@ -336,6 +344,9 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
             val descriptionIdx = c.getColumnIndexOrThrow("description")
             val openedAtIdx = c.getColumnIndexOrThrow("opened_at")
             val closedAtIdx = c.getColumnIndexOrThrow("closed_at")
+            val sportIdx = c.getColumnIndexOrThrow("is_sport")
+            val courtPriceIdx = c.getColumnIndexOrThrow("court_price")
+            val playerLimitIdx = c.getColumnIndexOrThrow("player_limit")
             val tagIdx = c.getColumnIndexOrThrow("tags")
             val memIdx = c.getColumnIndexOrThrow("members")
 
@@ -373,7 +384,10 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
                         visibility = c.getString(visibilityIdx),
                         description = c.getString(descriptionIdx),
                         openedAt = c.getString(openedAtIdx),
-                        closedAt = c.getString(closedAtIdx)
+                        closedAt = c.getString(closedAtIdx),
+                        isSport = c.getInt(sportIdx) != 0,
+                        courtPrice = c.getInt(courtPriceIdx),
+                        playerLimit = c.getInt(playerLimitIdx)
                     )
                 )
             }
@@ -418,7 +432,10 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
                     visibility = c.getString(c.getColumnIndexOrThrow("visibility")),
                     description = c.getString(c.getColumnIndexOrThrow("description")),
                     openedAt = c.getString(c.getColumnIndexOrThrow("opened_at")),
-                    closedAt = c.getString(c.getColumnIndexOrThrow("closed_at"))
+                    closedAt = c.getString(c.getColumnIndexOrThrow("closed_at")),
+                    isSport = c.getInt(c.getColumnIndexOrThrow("is_sport")) != 0,
+                    courtPrice = c.getInt(c.getColumnIndexOrThrow("court_price")),
+                    playerLimit = c.getInt(c.getColumnIndexOrThrow("player_limit"))
                 )
             }
         }
@@ -651,6 +668,15 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
         writableDatabase.update(TABLE_SESSIONS, values, "id = ?", arrayOf(sessionId))
     }
 
+    fun updateSportsSettings(sessionId: String, playerLimit: Int, courtPrice: Int) {
+        val values = ContentValues().apply {
+            put("is_sport", 1)
+            put("player_limit", playerLimit.coerceAtLeast(1))
+            put("court_price", courtPrice.coerceAtLeast(0))
+        }
+        writableDatabase.update(TABLE_SESSIONS, values, "id = ?", arrayOf(sessionId))
+    }
+
     fun addTableSession(session: TableSession) {
         val db = writableDatabase
         val cv = ContentValues().apply {
@@ -670,6 +696,9 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
             put("description", session.description)
             put("opened_at", session.openedAt)
             put("closed_at", session.closedAt)
+            put("is_sport", if (session.isSport) 1 else 0)
+            put("court_price", session.courtPrice)
+            put("player_limit", session.playerLimit)
             put("tags", session.tags.joinToString("|||"))
             put("members", session.members.joinToString(";;;") { "${it.name}:::${it.initials}:::${it.isHost}:::${it.seatNumber}" })
         }
@@ -678,7 +707,8 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
 
     fun bookSeat(sessionId: String, seatNumber: Int, guestName: String, guestInitials: String, hostUserId: String? = null): TableSession? {
         val session = getTableSessionById(sessionId) ?: return null
-        if (session.circleType == "Booked" || session.closedAt != null || session.filledSeats >= session.totalSeats) return null
+        val capacity = if (session.isSport && session.playerLimit > 0) session.playerLimit else session.totalSeats
+        if (session.circleType == "Booked" || session.closedAt != null || session.filledSeats >= capacity) return null
         val updatedMembers = session.members.toMutableList()
         updatedMembers.removeAll { it.seatNumber == seatNumber }
         val becomesHost = session.hostName.isBlank() && updatedMembers.isEmpty()
@@ -690,7 +720,7 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
                 seatNumber = seatNumber
             )
         )
-        val newFilledSeats = updatedMembers.size.coerceAtMost(session.totalSeats)
+        val newFilledSeats = updatedMembers.size.coerceAtMost(capacity)
         val updatedSession = session.copy(
             members = updatedMembers,
             filledSeats = newFilledSeats,

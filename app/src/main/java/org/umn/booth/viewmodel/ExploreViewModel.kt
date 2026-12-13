@@ -20,8 +20,8 @@ data class ExploreUiState(
     val venues: List<Venue> = emptyList(),
     val filteredVenues: List<Venue> = emptyList(),
     val searchQuery: String = "",
-    val selectedCategory: String = "All Hubs",
-    val availableCategories: List<String> = listOf("All Hubs", "WFC Friendly", "Sports & Padel"),
+    val selectedCategory: String = "All Places",
+    val availableCategories: List<String> = listOf("All Places", "Cafe", "Restaurant", "Badminton", "Padel", "Tennis"),
     val isLoading: Boolean = false,
     val isOnline: Boolean = true,
     val userLocation: UserLocation = UserLocation(
@@ -125,14 +125,13 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
     private fun filterVenues(venues: List<Venue>, query: String, category: String): List<Venue> {
         return venues.filter { venue ->
             val matchesCat = when (category) {
-                "All Hubs" -> true
-                "WFC Friendly" -> venue.category.contains("coffee", ignoreCase = true) ||
-                        venue.category.contains("wfc", ignoreCase = true) ||
-                        venue.category.contains("cafe", ignoreCase = true)
-                "Sports & Padel" -> venue.category.contains("sport", ignoreCase = true) ||
-                        venue.category.contains("padel", ignoreCase = true)
-                else -> venue.category.equals(category, ignoreCase = true) ||
-                        venue.tableCategories.any { it.equals(category, ignoreCase = true) }
+                "All Places" -> true
+                "Cafe" -> venue.category.contains("cafe", ignoreCase = true) || venue.category.contains("coffee", ignoreCase = true)
+                "Restaurant" -> venue.category.contains("restaurant", ignoreCase = true)
+                "Badminton" -> venue.category.contains("badminton", ignoreCase = true)
+                "Padel" -> venue.category.contains("padel", ignoreCase = true)
+                "Tennis" -> venue.category.contains("tennis", ignoreCase = true)
+                else -> venue.category.equals(category, ignoreCase = true)
             }
             val matchesQuery = venue.name.contains(query, ignoreCase = true) ||
                     venue.address.contains(query, ignoreCase = true)
@@ -141,11 +140,6 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun categoriesFor(venues: List<Venue>): List<String> {
-        return listOf("All Hubs", "WFC Friendly", "Sports & Padel") +
-                venues.flatMap { it.tableCategories + it.category }
-                    .map { it.trim() }
-                    .filter { it.isNotBlank() }
-                    .distinctBy { it.lowercase() }
-                    .sorted()
+        return listOf("All Places", "Cafe", "Restaurant", "Badminton", "Padel", "Tennis")
     }
 }

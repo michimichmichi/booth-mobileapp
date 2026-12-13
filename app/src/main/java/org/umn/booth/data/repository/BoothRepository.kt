@@ -345,6 +345,19 @@ class BoothRepository(context: Context) {
         }
     }
 
+    suspend fun updateSportsSettings(sessionId: String, playerLimit: Int, courtPrice: Int) = withContext(Dispatchers.IO) {
+        dbHelper.updateSportsSettings(sessionId, playerLimit, courtPrice)
+        if (isOnline() && !SupabaseClient.updateSportsSettings(sessionId, playerLimit, courtPrice)) {
+            dbHelper.enqueueOperation("table-sport-$sessionId", "TABLE_SPORT", JSONObject().apply {
+                put("id", sessionId); put("player_limit", playerLimit); put("court_price", courtPrice)
+            }.toString())
+        } else if (!isOnline()) {
+            dbHelper.enqueueOperation("table-sport-$sessionId", "TABLE_SPORT", JSONObject().apply {
+                put("id", sessionId); put("player_limit", playerLimit); put("court_price", courtPrice)
+            }.toString())
+        }
+    }
+
     suspend fun addTableSession(session: TableSession): Boolean = withContext(Dispatchers.IO) {
         dbHelper.addTableSession(session)
         if (isOnline()) {
@@ -462,6 +475,9 @@ class BoothRepository(context: Context) {
             put("filled_seats", session.filledSeats)
             put("visibility", session.visibility)
             put("description", session.description)
+            put("is_sport", session.isSport)
+            put("court_price", session.courtPrice)
+            put("player_limit", session.playerLimit)
             put("tags", session.tags.joinToString("|||"))
             session.hostUserId?.let { put("host_user_id", it) }
             session.openedAt?.let { put("opened_at", it) }
@@ -521,7 +537,10 @@ class BoothRepository(context: Context) {
                         hostUserId = payload.optString("host_user_id").takeIf { it.isNotBlank() },
                         visibility = payload.optString("visibility", "PUBLIC"),
                         description = payload.optString("description"),
-                        openedAt = payload.optString("opened_at").takeIf { it.isNotBlank() }
+                        openedAt = payload.optString("opened_at").takeIf { it.isNotBlank() },
+                        isSport = payload.optBoolean("is_sport", false),
+                        courtPrice = payload.optInt("court_price", 0),
+                        playerLimit = payload.optInt("player_limit", 0)
                     )
                 )
                 "RESERVATION_CHECKIN" -> SupabaseClient.checkInReservation(payload.getString("ticket_code"))
@@ -531,6 +550,9 @@ class BoothRepository(context: Context) {
                 )
                 "TABLE_TAGS" -> SupabaseClient.updateTableTags(
                     payload.getString("id"), payload.optString("tags").split("|||").filter { it.isNotBlank() }
+                )
+                "TABLE_SPORT" -> SupabaseClient.updateSportsSettings(
+                    payload.getString("id"), payload.optInt("player_limit", 1), payload.optInt("court_price", 0)
                 )
                 "REVIEW_CREATE" -> SupabaseClient.createReview(
                     payload.getString("venue_id"),

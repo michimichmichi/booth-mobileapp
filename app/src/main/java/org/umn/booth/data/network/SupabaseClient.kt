@@ -473,7 +473,10 @@ object SupabaseClient {
                             visibility = row.optString("visibility", "PUBLIC"),
                             description = row.optString("description"),
                             openedAt = nullableString(row, "opened_at"),
-                            closedAt = nullableString(row, "closed_at")
+                            closedAt = nullableString(row, "closed_at"),
+                            isSport = row.optBoolean("is_sport", false),
+                            courtPrice = row.optInt("court_price", 0),
+                            playerLimit = row.optInt("player_limit", 0)
                         )
                     )
                 }
@@ -831,6 +834,22 @@ object SupabaseClient {
         } catch (_: Exception) { false }
     }
 
+    suspend fun updateSportsSettings(sessionId: String, playerLimit: Int, courtPrice: Int): Boolean {
+        if (!isConfigured() || sessionId.isBlank()) return false
+        return try {
+            val response = httpClient.patch("$supabaseUrl/rest/v1/table_sessions?id=eq.$sessionId") {
+                header("apikey", supabaseAnonKey); header("Authorization", "Bearer ${bearerToken()}")
+                header("Prefer", "return=minimal"); contentType(ContentType.Application.Json)
+                setBody(JSONObject().apply {
+                    put("is_sport", true)
+                    put("player_limit", playerLimit.coerceAtLeast(1))
+                    put("court_price", courtPrice.coerceAtLeast(0))
+                }.toString())
+            }
+            response.status.value in 200..299
+        } catch (_: Exception) { false }
+    }
+
     suspend fun markReservationPaid(ticketCode: String, amount: Int, itemsSummary: String): Boolean {
         if (!isConfigured()) return false
         return try {
@@ -934,6 +953,9 @@ object SupabaseClient {
                 // default value to closed_at.
                 put("opened_at", session.openedAt?.let { it } ?: JSONObject.NULL)
                 put("closed_at", session.closedAt?.let { it } ?: JSONObject.NULL)
+                put("is_sport", session.isSport)
+                put("court_price", session.courtPrice)
+                put("player_limit", session.playerLimit)
                 put("tags", JSONArray(session.tags))
                 put("members", JSONArray(session.members.map { member ->
                     JSONObject().apply {
