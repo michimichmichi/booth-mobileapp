@@ -1,6 +1,8 @@
 package org.umn.booth.navigation
 
+import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.runtime.Composable
@@ -240,17 +242,39 @@ fun BoothNavGraph(
                 onLoginSuccess = {
                     clearPendingSignup()
                     scope.launch {
+                        var profileEmail = registeredUserEmail
                         SupabaseClient.getCurrentProfile()?.let { profile ->
                             if (profile.first.isNotBlank()) {
                                 registeredUserName = profile.first
                                 registeredUserInitials = profile.first.trim().split(" ").filter { it.isNotBlank() }
                                     .map { it.first().uppercase() }.take(2).joinToString("")
                             }
-                            if (profile.second.isNotBlank()) registeredUserEmail = profile.second
+                            if (profile.second.isNotBlank()) {
+                                registeredUserEmail = profile.second
+                                profileEmail = profile.second
+                            }
                         }
                         val avatarUrl = SupabaseClient.getCurrentProfileAvatarUrl()
                         session.userProfileBitmap = avatarUrl?.let { SupabaseClient.downloadImageBitmap(it) }
-                        val nextRoute = if (userProfileBitmap != null && SupabaseClient.getCurrentProfileFaceVerified() != true) {
+                        var verificationSaved = false
+                        val pendingPrefs = context.getSharedPreferences("booth_pending_verification", Context.MODE_PRIVATE)
+                        val pendingEmail = pendingPrefs.getString("email", null)
+                        val pendingFile = java.io.File(context.filesDir, "pending_avatar.jpg")
+                        if (!pendingEmail.isNullOrBlank() && pendingEmail.equals(profileEmail, ignoreCase = true) && pendingFile.exists()) {
+                            val pendingBitmap = BitmapFactory.decodeFile(pendingFile.absolutePath)
+                            if (pendingBitmap != null) {
+                                val imageUrl = SupabaseClient.uploadProfileImage(pendingEmail, pendingBitmap)
+                                if (imageUrl != null && SupabaseClient.saveProfileAvatar(imageUrl) && SupabaseClient.markFaceVerified()) {
+                                    if (session.userProfileBitmap == null) session.userProfileBitmap = pendingBitmap
+                                    pendingPrefs.edit().clear().apply()
+                                    pendingFile.delete()
+                                    verificationSaved = true
+                                } else {
+                                    session.userProfileBitmap = pendingBitmap
+                                }
+                            }
+                        }
+                        val nextRoute = if (!verificationSaved && userProfileBitmap != null && SupabaseClient.getCurrentProfileFaceVerified() != true) {
                             Screen.FaceVerification.route
                         } else {
                             Screen.Explore.route
@@ -312,6 +336,15 @@ fun BoothNavGraph(
                                         return@launch
                                     }
                                     if (!SupabaseClient.isAuthenticated()) {
+                                        pendingSignupPhoto?.let { photo ->
+                                            context.getSharedPreferences("booth_pending_verification", Context.MODE_PRIVATE)
+                                                .edit().putString("email", pendingSignupEmail.trim()).apply()
+                                            runCatching {
+                                                context.openFileOutput("pending_avatar.jpg", Context.MODE_PRIVATE).use { out ->
+                                                    photo.compress(Bitmap.CompressFormat.JPEG, 88, out)
+                                                }
+                                            }
+                                        }
                                         Toast.makeText(context, "Account created. Verify your email, then sign in.", Toast.LENGTH_LONG).show()
                                         clearPendingSignup()
                                         navController.navigate(Screen.CustomerLogin.route) {
