@@ -2,6 +2,7 @@ package org.umn.booth.ui.screens
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -208,6 +209,10 @@ fun MerchantDashboardScreen(
         refreshData()
     }
 
+    BackHandler(enabled = showProfileEditor && !showTableEditor && !showMenuEditor) {
+        showProfileEditor = false
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
@@ -223,13 +228,12 @@ fun MerchantDashboardScreen(
                     NavigationBarItem(
                         selected = bottomTab == index,
                         onClick = {
-                            bottomTab = index
                             when (index) {
-                                1 -> selectedTab = 0
+                                1 -> { bottomTab = 1; selectedTab = 0 }
                                 2 -> { bottomTab = 2; selectedTab = 3 }
-                                3 -> scanReservationQr()
+                                3 -> { bottomTab = 3; scanReservationQr() }
                                 4 -> { bottomTab = 4; selectedTab = 2 }
-                                5 -> { bottomTab = 5; draftVenueImageBitmap = null; showProfileEditor = true }
+                                5 -> { draftVenueImageBitmap = null; showProfileEditor = true }
                             }
                         },
                         icon = {
@@ -359,7 +363,6 @@ fun MerchantDashboardScreen(
             }
 
             item {
-                if (bottomTab == 4) {
                 scanMessage?.let { message -> Text(message, color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp)) }
                 scannedCustomerLabel?.let { label ->
                     Card(
@@ -385,7 +388,6 @@ fun MerchantDashboardScreen(
                             }
                         }
                     }
-                }
                 }
             }
 
@@ -534,71 +536,6 @@ fun MerchantDashboardScreen(
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Add space to floor plan", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    }
-                }
-            }
-
-            // TAB 1: TABLES LIST
-            if (bottomTab != 0 && selectedTab == 1) {
-                items(tables) { table ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = table.tableNumber,
-                                        fontSize = 14.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "• ${table.locationArea}",
-                                        fontSize = 12.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = table.title,
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = "Occupancy: ${table.filledSeats}/${table.capacity()} seats",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (table.filledSeats >= table.capacity()) Color.Red else BoothSuccess
-                                )
-                            }
-
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = when (table.circleType) {
-                                    "Active Circle" -> BoothPrimary.copy(alpha = .15f)
-                                    "Booked" -> Color(0xFFF59E0B).copy(alpha = .15f)
-                                    else -> BoothSuccess.copy(alpha = .15f)
-                                }
-                            ) {
-                                Text(table.circleType, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = when (table.circleType) {
-                                    "Active Circle" -> BoothPrimary
-                                    "Booked" -> Color(0xFFF59E0B)
-                                    else -> BoothSuccess
-                                }, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp))
-                            }
-                        }
                     }
                 }
             }

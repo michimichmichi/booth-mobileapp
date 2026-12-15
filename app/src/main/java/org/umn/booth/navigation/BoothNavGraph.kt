@@ -538,7 +538,13 @@ fun BoothNavGraph(
             val venueId = backStackEntry.arguments?.getString("venueId").orEmpty()
             MerchantDashboardScreen(
                 venueId = venueId,
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = {
+                    if (!navController.popBackStack()) {
+                        navController.navigate(Screen.RoleSelection.route) {
+                            popUpTo(0) { inclusive = true }
+                        }
+                    }
+                },
                 onSwitchBranch = {
                     navController.navigate(Screen.MerchantLogin.route) {
                         popUpTo(Screen.MerchantLogin.route) { inclusive = true }
