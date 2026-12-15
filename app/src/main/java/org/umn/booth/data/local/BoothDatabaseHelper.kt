@@ -13,11 +13,11 @@ import org.umn.booth.data.model.capacity
 
 class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, null, DATABASE_VERSION) {
 
-    data class PendingOperation(val id: String, val type: String, val payload: String)
+    data class PendingOperation(val id: String, val type: String, val payload: String, val attempts: Int = 0)
 
     companion object {
         private const val DATABASE_NAME = "booth_offline.db"
-        private const val DATABASE_VERSION = 9
+        private const val DATABASE_VERSION = 10
 
         const val TABLE_VENUES = "venues"
         const val TABLE_SESSIONS = "table_sessions"
@@ -120,7 +120,8 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
                 id TEXT PRIMARY KEY,
                 operation_type TEXT NOT NULL,
                 payload TEXT NOT NULL,
-                created_at INTEGER NOT NULL
+                created_at INTEGER NOT NULL,
+                attempts INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent()
         )
@@ -136,8 +137,11 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
         if (oldVersion < 7) {
             db.execSQL(
                 "CREATE TABLE IF NOT EXISTS $TABLE_PENDING_OPERATIONS (" +
-                    "id TEXT PRIMARY KEY, operation_type TEXT NOT NULL, payload TEXT NOT NULL, created_at INTEGER NOT NULL)"
+                    "id TEXT PRIMARY KEY, operation_type TEXT NOT NULL, payload TEXT NOT NULL, created_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0)"
             )
+        }
+        if (oldVersion < 10) {
+            runCatching { db.execSQL("ALTER TABLE $TABLE_PENDING_OPERATIONS ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0") }
         }
         if (oldVersion < 8) {
             runCatching { db.execSQL("ALTER TABLE $TABLE_SESSIONS ADD COLUMN opened_at TEXT") }
@@ -292,11 +296,11 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
     fun getPendingOperations(): List<PendingOperation> {
         val operations = mutableListOf<PendingOperation>()
         readableDatabase.rawQuery(
-            "SELECT id, operation_type, payload FROM $TABLE_PENDING_OPERATIONS ORDER BY created_at ASC",
+            "SELECT id, operation_type, payload, attempts FROM $TABLE_PENDING_OPERATIONS ORDER BY created_at ASC",
             null
         ).use { cursor ->
             while (cursor.moveToNext()) {
-                operations += PendingOperation(cursor.getString(0), cursor.getString(1), cursor.getString(2))
+                operations += PendingOperation(cursor.getString(0), cursor.getString(1), cursor.getString(2), cursor.getInt(3))
             }
         }
         return operations
@@ -304,6 +308,15 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
 
     fun removeOperation(id: String) {
         writableDatabase.delete(TABLE_PENDING_OPERATIONS, "id = ?", arrayOf(id))
+    }
+
+    fun recordOperationFailure(id: String): Int {
+        val db = writableDatabase
+        db.execSQL("UPDATE $TABLE_PENDING_OPERATIONS SET attempts = attempts + 1 WHERE id = ?", arrayOf(id))
+        return db.rawQuery(
+            "SELECT attempts FROM $TABLE_PENDING_OPERATIONS WHERE id = ? LIMIT 1",
+            arrayOf(id)
+        ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }
     }
 
     fun clearPrivateUserData() {

@@ -3,6 +3,7 @@ package org.umn.booth.data.repository
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.umn.booth.data.local.BoothDatabaseHelper
@@ -18,6 +19,10 @@ import org.umn.booth.data.model.MenuItem
 import org.umn.booth.data.network.SupabaseClient
 import org.umn.booth.R
 import org.json.JSONObject
+
+const val MAX_PENDING_OPERATION_ATTEMPTS = 5
+
+internal fun shouldDropPendingOperation(attempts: Int): Boolean = attempts >= MAX_PENDING_OPERATION_ATTEMPTS
 
 class BoothRepository(context: Context) {
     private val dbHelper = BoothDatabaseHelper(context.applicationContext)
@@ -660,6 +665,12 @@ class BoothRepository(context: Context) {
                     dbHelper.markReservationCheckedIn(payload.getString("ticket_code"))
                 }
                 dbHelper.removeOperation(operation.id)
+            } else {
+                val attempts = dbHelper.recordOperationFailure(operation.id)
+                if (shouldDropPendingOperation(attempts)) {
+                    Log.w("BoothRepository", "Dropping pending ${operation.type} (${operation.id}) after $attempts failed attempts")
+                    dbHelper.removeOperation(operation.id)
+                }
             }
         }
     }
