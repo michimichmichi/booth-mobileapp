@@ -1,8 +1,10 @@
 package org.umn.booth.data.network
 
+import android.net.Uri
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.android.Android
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -53,7 +55,13 @@ object SupabaseClient {
     private val supabaseAnonKey = BuildConfig.SUPABASE_ANON_KEY
 
     private val httpClient by lazy {
-        HttpClient(Android)
+        HttpClient(Android) {
+            install(HttpTimeout) {
+                requestTimeoutMillis = 15_000
+                connectTimeoutMillis = 10_000
+                socketTimeoutMillis = 15_000
+            }
+        }
     }
     private var authPrefs: SharedPreferences? = null
     private val refreshMutex = Mutex()
@@ -80,7 +88,7 @@ object SupabaseClient {
                 val row = rows.getJSONObject(0)
                 Pair(row.optString("full_name"), row.optString("email"))
             }
-        } catch (_: Exception) { null }
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { null }
     }
 
     suspend fun updateCurrentProfile(fullName: String, email: String): Boolean {
@@ -123,7 +131,7 @@ object SupabaseClient {
                 }
             }
             true
-        } catch (_: Exception) { false }
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { false }
     }
 
     suspend fun getCurrentProfileAvatarUrl(): String? {
@@ -140,7 +148,7 @@ object SupabaseClient {
             }
             val rows = JSONArray(response.bodyAsText())
             if (rows.length() == 0) null else nullableString(rows.getJSONObject(0), "avatar_url")
-        } catch (_: Exception) { null }
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { null }
     }
 
     suspend fun getCurrentProfileFaceVerified(): Boolean? {
@@ -152,7 +160,7 @@ object SupabaseClient {
             }
             val rows = JSONArray(response.bodyAsText())
             if (rows.length() == 0) null else rows.getJSONObject(0).optBoolean("face_verified", false)
-        } catch (_: Exception) { null }
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { null }
     }
 
     suspend fun downloadImageBitmap(url: String): Bitmap? {
@@ -163,7 +171,7 @@ object SupabaseClient {
                 val bytes: ByteArray = response.body()
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
             }
-        } catch (_: Exception) { null }
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { null }
     }
 
     fun signOut() {
@@ -186,7 +194,7 @@ object SupabaseClient {
             if (authPrefs?.getString("refresh_token", null) != refreshToken) return@withLock false
             authPrefs?.edit()?.apply { putString("access_token", json.optString("access_token")); putString("refresh_token", json.optString("refresh_token", refreshToken)); apply() }
             true
-        } catch (_: Exception) { false }
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { false }
     }
 
     suspend fun linkMerchantVenue(venueId: String): Boolean {
@@ -201,7 +209,7 @@ object SupabaseClient {
                 setBody(JSONObject().apply { put("user_id", userId); put("venue_id", venueId); put("role", "manager") }.toString())
             }
             response.status.value in 200..299
-        } catch (_: Exception) { false }
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { false }
     }
 
     suspend fun linkMerchantVenueForEmail(email: String): String? {
@@ -218,7 +226,7 @@ object SupabaseClient {
                 setBody("{}")
             }
             if (response.status.value !in 200..299) null else response.bodyAsText().trim().trim('"').takeIf { it.isNotBlank() && it != "null" }
-        } catch (_: Exception) { null }
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { null }
     }
 
     suspend fun createMerchantVenue(name: String): String? {
@@ -229,7 +237,7 @@ object SupabaseClient {
                 contentType(ContentType.Application.Json); setBody(JSONObject().put("venue_name", name.trim()).toString())
             }
             if (response.status.value !in 200..299) null else response.bodyAsText().trim().trim('"').takeIf { it.isNotBlank() && it != "null" }
-        } catch (_: Exception) { null }
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { null }
     }
 
     suspend fun bookTableSession(sessionId: String, seatNumber: Int, guestName: String, guestInitials: String): Boolean {
@@ -241,7 +249,7 @@ object SupabaseClient {
                 setBody(JSONObject().apply { put("p_session_id", sessionId); put("p_seat_number", seatNumber); put("p_guest_name", guestName); put("p_guest_initials", guestInitials) }.toString())
             }
             response.status.value in 200..299 && response.bodyAsText().trim() == "true"
-        } catch (_: Exception) { false }
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { false }
     }
 
     suspend fun getLinkedMerchantVenue(): String? {
@@ -253,7 +261,7 @@ object SupabaseClient {
             }
             val rows = JSONArray(response.bodyAsText())
             if (rows.length() == 0) null else nullableString(rows.getJSONObject(0), "venue_id")
-        } catch (_: Exception) { null }
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { null }
     }
 
     fun isConfigured(): Boolean = supabaseUrl.isNotBlank() && supabaseAnonKey.isNotBlank()
@@ -300,7 +308,7 @@ object SupabaseClient {
                 )
             }
             list
-        } catch (e: Exception) {
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (e: Exception) {
             null
         }
     }
@@ -324,7 +332,7 @@ object SupabaseClient {
             }
             if (response.status.value !in 200..299) false
             else JSONArray(response.bodyAsText()).length() > 0
-        } catch (_: Exception) { false }
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { false }
     }
 
     suspend fun signUp(email: String, password: String, fullName: String, phone: String): Boolean {
@@ -359,7 +367,7 @@ object SupabaseClient {
                 }
             }
             true
-        } catch (error: Exception) {
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (error: Exception) {
             lastAuthError = error.message
             false
         }
@@ -387,7 +395,7 @@ object SupabaseClient {
                 apply()
             }
             true
-        } catch (error: Exception) {
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (error: Exception) {
             lastAuthError = error.message
             false
         }
@@ -411,7 +419,7 @@ object SupabaseClient {
             }
             if (response.status.value !in 200..299) return null
             "$supabaseUrl/storage/v1/object/public/profile-images/$path"
-        } catch (_: Exception) {
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) {
             null
         }
     }
@@ -432,7 +440,7 @@ object SupabaseClient {
                 header("Content-Type", "image/jpeg"); header("x-upsert", "true"); setBody(bytes)
             }
             if (response.status.value !in 200..299) null else "$supabaseUrl/storage/v1/object/public/$bucket/$path"
-        } catch (_: Exception) { null }
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { null }
     }
 
     suspend fun saveProfileAvatar(url: String): Boolean {
@@ -445,7 +453,7 @@ object SupabaseClient {
             }
             if (response.status.value !in 200..299) false
             else JSONArray(response.bodyAsText()).length() > 0
-        } catch (_: Exception) { false }
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { false }
     }
 
     suspend fun markFaceVerified(): Boolean {
@@ -459,7 +467,7 @@ object SupabaseClient {
             }
             if (response.status.value !in 200..299) false
             else JSONArray(response.bodyAsText()).length() > 0
-        } catch (_: Exception) { false }
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { false }
     }
 
     suspend fun getTableSessions(): List<TableSession>? {
@@ -508,7 +516,7 @@ object SupabaseClient {
                     )
                 }
             }
-        } catch (_: Exception) {
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) {
             null
         }
     }
@@ -554,7 +562,7 @@ object SupabaseClient {
                     ))
                 }
             }
-        } catch (_: Exception) {
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) {
             null
         }
     }
@@ -562,14 +570,14 @@ object SupabaseClient {
     suspend fun getCommunityByInviteCode(code: String): CommunityCircle? {
         if (!isConfigured() || code.isBlank()) return null
         return try {
-            val response = httpClient.get("$supabaseUrl/rest/v1/communities?invite_code=eq.${code.trim()}&select=*&limit=1") {
+            val response = httpClient.get("$supabaseUrl/rest/v1/communities?invite_code=eq.${Uri.encode(code.trim())}&select=*&limit=1") {
                 header("apikey", supabaseAnonKey)
                 header("Authorization", "Bearer ${bearerToken()}")
             }
             val rows = JSONArray(response.bodyAsText())
             if (rows.length() == 0) return null
             communityFromJson(rows.getJSONObject(0))
-        } catch (_: Exception) {
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) {
             null
         }
     }
@@ -597,7 +605,7 @@ object SupabaseClient {
             }
             val rows = JSONArray(response.bodyAsText())
             (0 until rows.length()).map { rows.getJSONObject(it).optString("community_id") }.filter { it.isNotBlank() }
-        } catch (_: Exception) { emptyList() }
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { emptyList() }
     }
 
     suspend fun getCommunityById(id: String): CommunityCircle? {
@@ -608,7 +616,7 @@ object SupabaseClient {
             }
             val rows = JSONArray(response.bodyAsText())
             if (rows.length() == 0) null else communityFromJson(rows.getJSONObject(0))
-        } catch (_: Exception) { null }
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { null }
     }
 
     suspend fun joinCommunity(communityId: String): Boolean {
@@ -622,7 +630,7 @@ object SupabaseClient {
                 setBody(JSONObject().apply { put("community_id", communityId); put("user_id", userId) }.toString())
             }
             response.status.value in 200..299
-        } catch (_: Exception) { false }
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { false }
     }
 
     suspend fun createFriendInvite(inviterKey: String): String? {
@@ -643,7 +651,7 @@ object SupabaseClient {
                 setBody(body.toString())
             }
             if (response.status.value in 200..299) code else null
-        } catch (_: Exception) {
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) {
             null
         }
     }
@@ -651,12 +659,12 @@ object SupabaseClient {
     suspend fun friendInviteExists(code: String): Boolean {
         if (!isConfigured() || code.isBlank()) return false
         return try {
-            val response = httpClient.get("$supabaseUrl/rest/v1/friend_invites?code=eq.${code.trim()}&status=eq.PENDING&select=code&limit=1") {
+            val response = httpClient.get("$supabaseUrl/rest/v1/friend_invites?code=eq.${Uri.encode(code.trim())}&status=eq.PENDING&select=code&limit=1") {
                 header("apikey", supabaseAnonKey)
                 header("Authorization", "Bearer ${bearerToken()}")
             }
             JSONArray(response.bodyAsText()).length() > 0
-        } catch (_: Exception) {
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) {
             false
         }
     }
@@ -665,7 +673,7 @@ object SupabaseClient {
         val authenticatedUser = currentUserId() ?: return false
         if (!isConfigured() || code.isBlank()) return false
         return try {
-            val lookup = httpClient.get("$supabaseUrl/rest/v1/friend_invites?code=eq.${code.trim()}&status=eq.PENDING&select=inviter_key&limit=1") {
+            val lookup = httpClient.get("$supabaseUrl/rest/v1/friend_invites?code=eq.${Uri.encode(code.trim())}&status=eq.PENDING&select=inviter_key&limit=1") {
                 header("apikey", supabaseAnonKey); header("Authorization", "Bearer ${bearerToken()}")
             }
             val rows = JSONArray(lookup.bodyAsText())
@@ -680,12 +688,12 @@ object SupabaseClient {
                 contentType(ContentType.Application.Json); setBody(friendship.toString())
             }
             if (inserted.status.value !in 200..299) return false
-            val updated = httpClient.patch("$supabaseUrl/rest/v1/friend_invites?code=eq.${code.trim()}") {
+            val updated = httpClient.patch("$supabaseUrl/rest/v1/friend_invites?code=eq.${Uri.encode(code.trim())}") {
                 header("apikey", supabaseAnonKey); header("Authorization", "Bearer ${bearerToken()}"); header("Prefer", "return=minimal")
                 contentType(ContentType.Application.Json); setBody(JSONObject().apply { put("invitee_key", authenticatedUser); put("status", "ACCEPTED"); put("accepted_at", java.time.Instant.now().toString()) }.toString())
             }
             updated.status.value in 200..299
-        } catch (_: Exception) { false }
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { false }
     }
 
     suspend fun getFriendUserIds(): List<String> {
@@ -706,7 +714,7 @@ object SupabaseClient {
                     if (other.isNotBlank()) add(other)
                 }
             }.distinct()
-        } catch (_: Exception) { emptyList() }
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { emptyList() }
     }
 
     suspend fun getFriendProfiles(): Map<String, Pair<String, String>> {
@@ -725,7 +733,7 @@ object SupabaseClient {
                     if (id.isNotBlank()) put(id, Pair(row.optString("full_name"), row.optString("email")))
                 }
             }
-        } catch (_: Exception) { emptyMap() }
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { emptyMap() }
     }
 
     suspend fun createReservation(ticket: ReservationTicket): Boolean {
@@ -753,7 +761,7 @@ object SupabaseClient {
                 setBody(jsonBody.toString())
             }
             response.status.value in 200..299
-        } catch (e: Exception) {
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (e: Exception) {
             false
         }
     }
@@ -761,7 +769,7 @@ object SupabaseClient {
     suspend fun finishReservation(ticketCode: String): Boolean {
         if (!isConfigured() || ticketCode.isBlank()) return false
         return try {
-            val response = httpClient.patch("$supabaseUrl/rest/v1/reservations?ticket_code=eq.${ticketCode.trim()}&status=in.(ACTIVE,CHECKED_IN)") {
+            val response = httpClient.patch("$supabaseUrl/rest/v1/reservations?ticket_code=eq.${Uri.encode(ticketCode.trim())}&status=in.(ACTIVE,CHECKED_IN)") {
                 header("apikey", supabaseAnonKey); header("Authorization", "Bearer ${bearerToken()}")
                 header("Prefer", "return=representation")
                 contentType(ContentType.Application.Json)
@@ -769,7 +777,7 @@ object SupabaseClient {
             }
             if (response.status.value !in 200..299) false
             else JSONArray(response.bodyAsText()).length() > 0
-        } catch (_: Exception) { false }
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { false }
     }
 
     suspend fun createReview(venueId: String, reservationId: String, rating: Int, bodyText: String, tags: List<String>): Boolean {
@@ -783,7 +791,7 @@ object SupabaseClient {
                 setBody(JSONObject().apply { put("venue_id", venueId); put("user_id", userId); put("reservation_id", reservationId); put("rating", rating.coerceIn(1, 5)); put("body", bodyText); put("tags", JSONArray(tags)) }.toString())
             }
             response.status.value in 200..299
-        } catch (_: Exception) { false }
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { false }
     }
 
     suspend fun getReservations(): List<ReservationTicket>? {
@@ -817,7 +825,7 @@ object SupabaseClient {
                     )
                 }
             }
-        } catch (_: Exception) {
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) {
             null
         }
     }
@@ -852,7 +860,7 @@ object SupabaseClient {
             }
             if (response.status.value !in 200..299) false
             else JSONArray(response.bodyAsText()).length() > 0
-        } catch (_: Exception) {
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) {
             false
         }
     }
@@ -868,7 +876,7 @@ object SupabaseClient {
             }
             if (response.status.value !in 200..299) false
             else JSONArray(response.bodyAsText()).length() > 0
-        } catch (_: Exception) { false }
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { false }
     }
 
     suspend fun updateSportsSettings(sessionId: String, playerLimit: Int, courtPrice: Int): Boolean {
@@ -885,7 +893,7 @@ object SupabaseClient {
             }
             if (response.status.value !in 200..299) false
             else JSONArray(response.bodyAsText()).length() > 0
-        } catch (_: Exception) { false }
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { false }
     }
 
     suspend fun markReservationPaid(ticketCode: String, amount: Int, itemsSummary: String): Boolean {
@@ -897,7 +905,7 @@ object SupabaseClient {
                 put("items_summary", itemsSummary)
                 put("status", "ACTIVE")
             }
-            val response = httpClient.patch("$supabaseUrl/rest/v1/reservations?ticket_code=eq.$ticketCode") {
+            val response = httpClient.patch("$supabaseUrl/rest/v1/reservations?ticket_code=eq.${Uri.encode(ticketCode.trim())}") {
                 header("apikey", supabaseAnonKey)
                 header("Authorization", "Bearer ${bearerToken()}")
                 header("Prefer", "return=representation")
@@ -906,16 +914,16 @@ object SupabaseClient {
             }
             if (response.status.value !in 200..299) false
             else JSONArray(response.bodyAsText()).length() > 0
-        } catch (_: Exception) {
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) {
             false
         }
     }
 
     suspend fun checkInReservation(ticketCode: String, venueId: String? = null): Boolean {
         if (!isConfigured() || ticketCode.isBlank()) return false
-        val venueFilter = venueId?.takeIf { it.isNotBlank() }?.let { "&venue_id=eq.$it" }.orEmpty()
+        val venueFilter = venueId?.takeIf { it.isNotBlank() }?.let { "&venue_id=eq.${Uri.encode(it)}" }.orEmpty()
         return try {
-            val response = httpClient.patch("$supabaseUrl/rest/v1/reservations?ticket_code=eq.${ticketCode.trim()}&status=eq.ACTIVE$venueFilter") {
+            val response = httpClient.patch("$supabaseUrl/rest/v1/reservations?ticket_code=eq.${Uri.encode(ticketCode.trim())}&status=eq.ACTIVE$venueFilter") {
                 header("apikey", supabaseAnonKey)
                 header("Authorization", "Bearer ${bearerToken()}")
                 header("Prefer", "return=representation")
@@ -924,7 +932,7 @@ object SupabaseClient {
             }
             if (response.status.value !in 200..299) false
             else JSONArray(response.bodyAsText()).length() > 0
-        } catch (_: Exception) { false }
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { false }
     }
 
     suspend fun createMenuItem(item: MenuItem): Boolean {
@@ -941,7 +949,7 @@ object SupabaseClient {
                 contentType(ContentType.Application.Json); setBody(body.toString())
             }
             response.status.value in 200..299
-        } catch (_: Exception) { false }
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { false }
     }
 
     suspend fun updateMenuItem(item: MenuItem): Boolean {
@@ -954,7 +962,7 @@ object SupabaseClient {
             }
             if (response.status.value !in 200..299) false
             else JSONArray(response.bodyAsText()).length() > 0
-        } catch (_: Exception) { false }
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { false }
     }
 
     suspend fun deleteMenuItem(id: String): Boolean {
@@ -967,7 +975,7 @@ object SupabaseClient {
             }
             if (response.status.value !in 200..299) false
             else JSONArray(response.bodyAsText()).length() > 0
-        } catch (_: Exception) { false }
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { false }
     }
 
     suspend fun createTableSession(session: TableSession): Boolean {
@@ -1014,7 +1022,7 @@ object SupabaseClient {
                 setBody(body.toString())
             }
             response.status.value in 200..299 && JSONArray(response.bodyAsText()).length() > 0
-        } catch (_: Exception) {
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) {
             false
         }
     }

@@ -32,7 +32,8 @@ class BoothRepository(context: Context) {
         val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
         val activeNetwork = cm.activeNetwork ?: return false
         val caps = cm.getNetworkCapabilities(activeNetwork) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     }
 
     fun isBackendConfigured(): Boolean = SupabaseClient.isConfigured()
@@ -278,7 +279,8 @@ class BoothRepository(context: Context) {
             amenities = venue.amenities,
             imageUrl = venue.imageUrl
         )
-        if (ok) dbHelper.upsertVenue(venue) else queueVenueUpdate(venue)
+        dbHelper.upsertVenue(venue)
+        if (!ok) queueVenueUpdate(venue)
         ok
     }
 
