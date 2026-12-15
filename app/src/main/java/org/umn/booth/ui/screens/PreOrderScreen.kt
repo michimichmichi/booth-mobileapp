@@ -68,11 +68,14 @@ fun PreOrderScreen(
     val quantities = remember { mutableStateMapOf<String, Int>() }
     var selectedCategory by remember { mutableStateOf("ALL") }
     var menuItems by remember { mutableStateOf<List<MenuItem>>(emptyList()) }
+    var isLoadingMenu by remember { mutableStateOf(true) }
     val context = LocalContext.current
     val repository = remember { BoothRepository(context) }
 
     LaunchedEffect(tableId) {
+        isLoadingMenu = true
         menuItems = repository.getMenuItemsForTable(tableId)
+        isLoadingMenu = false
     }
 
     val categories = listOf("ALL" to "All Items (${menuItems.size})") + menuItems.map { it.category }.distinct().map { it to it }
@@ -154,7 +157,7 @@ fun PreOrderScreen(
                                 .joinToString(", ") { "${it.name} (${quantities[it.id]})" }
                             onConfirmAndPay(subtotal, summary.ifBlank { "No pre-order" })
                         },
-                        enabled = menuItems.isNotEmpty(),
+                        enabled = !isLoadingMenu,
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primary,
