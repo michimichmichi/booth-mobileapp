@@ -9,8 +9,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -80,18 +82,19 @@ fun BoothNavGraph(
     navController: NavHostController = rememberNavController()
 ) {
     val context = LocalContext.current
-    var registeredUserInitials by remember { mutableStateOf("?") }
-    var registeredUserName by remember { mutableStateOf("Your profile") }
-    var registeredUserEmail by remember { mutableStateOf("") }
-    var userProfileBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var pendingInviteCode by remember { mutableStateOf("") }
-    var pendingSignupName by remember { mutableStateOf("") }
-    var pendingSignupEmail by remember { mutableStateOf("") }
-    var pendingSignupPhone by remember { mutableStateOf("") }
-    var pendingSignupPassword by remember { mutableStateOf("") }
-    var pendingSignupPhoto by remember { mutableStateOf<Bitmap?>(null) }
-    var isCompletingRegistration by remember { mutableStateOf(false) }
-    var completionError by remember { mutableStateOf<String?>(null) }
+    val session = viewModel<BoothSessionViewModel>()
+    var registeredUserInitials by rememberSaveable { mutableStateOf("?") }
+    var registeredUserName by rememberSaveable { mutableStateOf("Your profile") }
+    var registeredUserEmail by rememberSaveable { mutableStateOf("") }
+    val userProfileBitmap = session.userProfileBitmap
+    var pendingInviteCode by rememberSaveable { mutableStateOf("") }
+    var pendingSignupName by rememberSaveable { mutableStateOf("") }
+    var pendingSignupEmail by rememberSaveable { mutableStateOf("") }
+    var pendingSignupPhone by rememberSaveable { mutableStateOf("") }
+    val pendingSignupPassword = session.pendingSignupPassword
+    val pendingSignupPhoto = session.pendingSignupPhoto
+    val isCompletingRegistration = session.isCompletingRegistration
+    val completionError = session.completionError
     var splashHandled by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val repository = remember { BoothRepository(context) }
@@ -101,9 +104,9 @@ fun BoothNavGraph(
         pendingSignupName = ""
         pendingSignupEmail = ""
         pendingSignupPhone = ""
-        pendingSignupPassword = ""
-        pendingSignupPhoto = null
-        completionError = null
+        session.pendingSignupPassword = ""
+        session.pendingSignupPhoto = null
+        session.completionError = null
     }
 
     fun navigateBackToAuth() {
@@ -142,7 +145,7 @@ fun BoothNavGraph(
         }
         if (SupabaseClient.isAuthenticated()) {
             val avatarUrl = SupabaseClient.getCurrentProfileAvatarUrl()
-            userProfileBitmap = avatarUrl?.let { SupabaseClient.downloadImageBitmap(it) }
+            session.userProfileBitmap = avatarUrl?.let { SupabaseClient.downloadImageBitmap(it) }
         }
     }
 
@@ -165,7 +168,7 @@ fun BoothNavGraph(
                                 merchantVenue != null -> Screen.MerchantDashboard.createRoute(merchantVenue)
                                 !avatar.isNullOrBlank() && SupabaseClient.getCurrentProfileFaceVerified() == false -> {
                                     if (userProfileBitmap == null) {
-                                        userProfileBitmap = SupabaseClient.downloadImageBitmap(avatar)
+                                        session.userProfileBitmap = SupabaseClient.downloadImageBitmap(avatar)
                                     }
                                     if (userProfileBitmap != null) Screen.FaceVerification.route else Screen.Explore.route
                                 }
@@ -211,9 +214,9 @@ fun BoothNavGraph(
                     pendingSignupName = name
                     pendingSignupEmail = email
                     pendingSignupPhone = phone
-                    pendingSignupPassword = password
-                    pendingSignupPhoto = null
-                    completionError = null
+                    session.pendingSignupPassword = password
+                    session.pendingSignupPhoto = null
+                    session.completionError = null
                     navController.navigate(Screen.ProfilePicture.route)
                 },
                 onLoginClick = {
@@ -246,7 +249,7 @@ fun BoothNavGraph(
                             if (profile.second.isNotBlank()) registeredUserEmail = profile.second
                         }
                         val avatarUrl = SupabaseClient.getCurrentProfileAvatarUrl()
-                        userProfileBitmap = avatarUrl?.let { SupabaseClient.downloadImageBitmap(it) }
+                        session.userProfileBitmap = avatarUrl?.let { SupabaseClient.downloadImageBitmap(it) }
                         val nextRoute = if (userProfileBitmap != null && SupabaseClient.getCurrentProfileFaceVerified() == false) {
                             Screen.FaceVerification.route
                         } else {
@@ -268,9 +271,9 @@ fun BoothNavGraph(
                     if (bitmap == null) {
                         Toast.makeText(context, "Capture a profile photo before continuing.", Toast.LENGTH_LONG).show()
                     } else {
-                        userProfileBitmap = bitmap
-                        pendingSignupPhoto = bitmap
-                        completionError = null
+                        session.userProfileBitmap = bitmap
+                        session.pendingSignupPhoto = bitmap
+                        session.completionError = null
                         navController.navigate(Screen.FaceVerification.route)
                     }
                 }
@@ -286,8 +289,8 @@ fun BoothNavGraph(
                 onNavigateBack = { navigateBackToAuth() },
                 onVerificationSuccess = {
                     if (!isCompletingRegistration) {
-                        isCompletingRegistration = true
-                        completionError = null
+                        session.isCompletingRegistration = true
+                        session.completionError = null
                         scope.launch {
                             try {
                                 if (pendingSignupEmail.isBlank()) {
@@ -297,7 +300,7 @@ fun BoothNavGraph(
                                             popUpTo(0) { inclusive = true }
                                         }
                                     } else {
-                                        completionError = "Could not save face verification. Check your connection and try again."
+                                        session.completionError = "Could not save face verification. Check your connection and try again."
                                     }
                                     return@launch
                                 }
@@ -305,7 +308,7 @@ fun BoothNavGraph(
                                 if (!SupabaseClient.isAuthenticated()) {
                                     val ok = SupabaseClient.signUp(pendingSignupEmail, pendingSignupPassword, pendingSignupName, pendingSignupPhone)
                                     if (!ok) {
-                                        completionError = SupabaseClient.lastAuthError ?: "Could not create the account."
+                                        session.completionError = SupabaseClient.lastAuthError ?: "Could not create the account."
                                         return@launch
                                     }
                                     if (!SupabaseClient.isAuthenticated()) {
@@ -320,16 +323,16 @@ fun BoothNavGraph(
 
                                 val photo = pendingSignupPhoto
                                 if (photo == null) {
-                                    completionError = "Go back to the profile picture step and choose a photo."
+                                    session.completionError = "Go back to the profile picture step and choose a photo."
                                     return@launch
                                 }
                                 val imageUrl = SupabaseClient.uploadProfileImage(pendingSignupEmail, photo)
                                 if (imageUrl == null || !SupabaseClient.saveProfileAvatar(imageUrl)) {
-                                    completionError = "Could not save your profile photo. Check your connection and try again."
+                                    session.completionError = "Could not save your profile photo. Check your connection and try again."
                                     return@launch
                                 }
                                 if (!SupabaseClient.markFaceVerified()) {
-                                    completionError = "Could not save face verification. Check your connection and try again."
+                                    session.completionError = "Could not save face verification. Check your connection and try again."
                                     return@launch
                                 }
 
@@ -338,7 +341,7 @@ fun BoothNavGraph(
                                     popUpTo(0) { inclusive = true }
                                 }
                             } finally {
-                                isCompletingRegistration = false
+                                session.isCompletingRegistration = false
                             }
                         }
                     }
@@ -518,7 +521,7 @@ fun BoothNavGraph(
                     registeredUserInitials = name.trim().split(" ").filter { it.isNotBlank() }
                         .map { it.first().uppercase() }.take(2).joinToString("")
                 },
-                onProfilePhotoUpdated = { bitmap -> userProfileBitmap = bitmap },
+                onProfilePhotoUpdated = { bitmap -> session.userProfileBitmap = bitmap },
                 onMerchantModeClick = { navController.navigate(Screen.MerchantLogin.route) },
                 onSignOutClick = {
                     repository.clearPrivateCache()
@@ -526,7 +529,7 @@ fun BoothNavGraph(
                     registeredUserName = "Your profile"
                     registeredUserEmail = ""
                     registeredUserInitials = "?"
-                    userProfileBitmap = null
+                    session.userProfileBitmap = null
                     navController.navigate(Screen.RoleSelection.route) {
                         popUpTo(0) { inclusive = true }
                     }
