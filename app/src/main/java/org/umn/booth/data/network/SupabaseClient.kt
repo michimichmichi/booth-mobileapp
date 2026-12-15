@@ -647,6 +647,7 @@ object SupabaseClient {
             val rows = JSONArray(lookup.bodyAsText())
             if (rows.length() == 0) return false
             val inviter = rows.getJSONObject(0).optString("inviter_key")
+            if (inviter == authenticatedUser) return false
             val userA = minOf(inviter, authenticatedUser)
             val userB = maxOf(inviter, authenticatedUser)
             val friendship = JSONObject().apply { put("user_a", userA); put("user_b", userB); put("status", "ACCEPTED") }

@@ -481,7 +481,8 @@ fun BoothNavGraph(
                 onProfileClick = { navigateBottomTab(Screen.Profile.route) },
                 onCommunityTableClick = { venueId ->
                     navController.navigate(Screen.FloorPlan.createRoute(venueId))
-                }
+                },
+                onInviteCodeConsumed = { pendingInviteCode = "" }
             )
         }
 

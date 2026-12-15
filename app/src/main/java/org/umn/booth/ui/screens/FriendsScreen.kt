@@ -163,7 +163,17 @@ fun FriendsScreen(
                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                             Text(friendInviteCode ?: "No code created", modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                             Button(
-                                onClick = { scope.launch { friendInviteCode = repository.createFriendInvite(userEmail.ifBlank { userInitials }) } },
+                                onClick = {
+                                    scope.launch {
+                                        val code = repository.createFriendInvite(userEmail.ifBlank { userInitials })
+                                        if (code != null) {
+                                            friendInviteCode = code
+                                            message = null
+                                        } else {
+                                            message = "Could not create an invite code. Check your connection and try again."
+                                        }
+                                    }
+                                },
                                 enabled = friendInviteCode == null,
                                 modifier = Modifier.height(42.dp),
                                 contentPadding = PaddingValues(horizontal = 12.dp),
