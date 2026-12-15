@@ -24,6 +24,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.content.Context
 import android.content.SharedPreferences
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.ByteArrayOutputStream
 import java.util.UUID
 
@@ -53,6 +55,7 @@ object SupabaseClient {
         HttpClient(Android)
     }
     private var authPrefs: SharedPreferences? = null
+    private val refreshMutex = Mutex()
     var lastAuthError: String? = null
         private set
 
@@ -148,15 +151,15 @@ object SupabaseClient {
         authPrefs?.edit()?.clear()?.apply()
     }
 
-    suspend fun refreshSession(): Boolean {
-        val refreshToken = authPrefs?.getString("refresh_token", null) ?: return isAuthenticated()
-        if (!isConfigured()) return false
-        return try {
+    suspend fun refreshSession(): Boolean = refreshMutex.withLock {
+        val refreshToken = authPrefs?.getString("refresh_token", null) ?: return@withLock isAuthenticated()
+        if (!isConfigured()) return@withLock false
+        try {
             val response = httpClient.post("$supabaseUrl/auth/v1/token?grant_type=refresh_token") {
                 header("apikey", supabaseAnonKey); contentType(ContentType.Application.Json)
                 setBody(JSONObject().put("refresh_token", refreshToken).toString())
             }
-            if (response.status.value !in 200..299) { signOut(); return false }
+            if (response.status.value !in 200..299) { signOut(); return@withLock false }
             val json = JSONObject(response.bodyAsText())
             authPrefs?.edit()?.apply { putString("access_token", json.optString("access_token")); putString("refresh_token", json.optString("refresh_token", refreshToken)); apply() }
             true

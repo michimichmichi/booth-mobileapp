@@ -4,8 +4,6 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.launch
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
@@ -33,11 +31,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         SupabaseClient.initialize(this)
-        lifecycleScope.launch {
-            // Refresh a persisted Supabase session before screens start making protected
-            // requests. Expired sessions are cleared by the client and require sign-in again.
-            SupabaseClient.refreshSession()
-        }
         enableEdgeToEdge()
         setContent {
             val systemDark = isSystemInDarkTheme()
