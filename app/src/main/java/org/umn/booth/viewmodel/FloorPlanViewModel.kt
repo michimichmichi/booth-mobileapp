@@ -12,6 +12,8 @@ import org.umn.booth.data.model.MenuItem
 import org.umn.booth.data.model.ReservationTicket
 import org.umn.booth.data.model.TableSession
 import org.umn.booth.data.model.Venue
+import org.umn.booth.data.model.capacity
+import org.umn.booth.data.model.isSportCategory
 import org.umn.booth.data.repository.BoothRepository
 import org.umn.booth.data.network.SupabaseClient
 import java.text.SimpleDateFormat
@@ -57,18 +59,18 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
 
             val venueTables = repository.getTableSessionsForVenue(resolvedVenueId)
             val availableTables = venueTables.filter {
-                it.closedAt == null && it.circleType != "Booked" && it.filledSeats < sessionCapacity(it)
+                it.closedAt == null && it.circleType != "Booked" && it.filledSeats < it.capacity()
             }
 
             val venue = directVenue ?: repository.getVenueById(resolvedVenueId)
             // Opening a venue starts with an unhosted space so the customer can become its host.
             // Opening an existing table still uses the direct hosted session.
             val session = directSession?.takeIf {
-                it.closedAt == null && it.circleType != "Booked" && it.filledSeats < sessionCapacity(it)
+                it.closedAt == null && it.circleType != "Booked" && it.filledSeats < it.capacity()
             } ?: availableTables.firstOrNull { it.hostName.isBlank() } ?: availableTables.firstOrNull()
             val remoteMenu = session?.let { repository.getMenuItemsForTable(it.id) }.orEmpty()
 
-            val nextOpenSeat = if (session != null && session.filledSeats < sessionCapacity(session)) {
+            val nextOpenSeat = if (session != null && session.filledSeats < session.capacity()) {
                 session.filledSeats + 1
             } else 1
 
@@ -87,7 +89,7 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun selectTable(session: TableSession) {
-        val nextOpenSeat = if (session.filledSeats < sessionCapacity(session)) {
+        val nextOpenSeat = if (session.filledSeats < session.capacity()) {
             session.filledSeats + 1
         } else 1
         _uiState.update {
@@ -133,8 +135,11 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 _uiState.update { it.copy(isSubmitting = false) }
                 return@launch
             }
-            val sportSession = currentSession.isSport || venue.category.contains("sport", ignoreCase = true) || venue.category.contains("padel", ignoreCase = true)
-            val effectiveSportLimit = if (sportSession) sportPlayerLimit?.coerceAtLeast(1) ?: currentSession.playerLimit else 0
+            val sportSession = currentSession.isSport || isSportCategory(venue.category)
+            val requestedLimit = sportPlayerLimit ?: currentSession.playerLimit
+            val effectiveSportLimit = if (sportSession && requestedLimit > 0) {
+                requestedLimit.coerceAtMost(currentSession.totalSeats.coerceAtLeast(1))
+            } else 0
             if (sportSession && effectiveSportLimit <= 0) {
                 _uiState.update { it.copy(isSubmitting = false, errorMessage = "Set a maximum player limit before opening this sports session.") }
                 return@launch
@@ -149,12 +154,8 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
             // globally unique when it is later uploaded to the reservations table.
             val code = "BTH-${UUID.randomUUID().toString().replace("-", "").take(12).uppercase(Locale.US)}"
 
-            if (sportSession && effectiveSportLimit > 0 && currentSession.playerLimit != effectiveSportLimit) {
-                repository.updateSportsSettings(currentSession.id, effectiveSportLimit, currentSession.courtPrice)
-            }
-
             // 1. Update the actual table session in SQLite & memory:
-            val updatedSession = repository.bookSeat(
+            var displaySession = repository.bookSeat(
                 sessionId = currentSession.id,
                 seatNumber = state.selectedSeatNumber,
                 guestName = guestName,
@@ -164,10 +165,19 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 _uiState.update { it.copy(isSubmitting = false, errorMessage = "That seat was just taken. Choose another seat.") }
                 return@launch
             }
-            _uiState.update { it.copy(session = updatedSession) }
+            // Update sports settings after booking so the first booker is already the host
+            // and the Supabase row update passes the host/merchant RLS policy.
+            if (sportSession && effectiveSportLimit > 0 &&
+                (currentSession.playerLimit != effectiveSportLimit || !currentSession.isSport)
+            ) {
+                repository.updateSportsSettings(currentSession.id, effectiveSportLimit, currentSession.courtPrice)
+                displaySession = displaySession.copy(isSport = true, playerLimit = effectiveSportLimit)
+            }
+            _uiState.update { it.copy(session = displaySession) }
             if (tableCategories.isNotEmpty()) {
                 repository.updateTableTags(currentSession.id, (currentSession.tags + tableCategories).distinct())
-                _uiState.update { it.copy(session = updatedSession.copy(tags = (currentSession.tags + tableCategories).distinct())) }
+                displaySession = displaySession.copy(tags = (currentSession.tags + tableCategories).distinct())
+                _uiState.update { it.copy(session = displaySession) }
             }
 
             // 2. Build the real item summary
@@ -202,9 +212,6 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
             onSuccess(code)
         }
     }
-
-    private fun sessionCapacity(session: TableSession): Int =
-        if (session.isSport && session.playerLimit > 0) session.playerLimit else session.totalSeats
 
     fun endHostedSession(onFinished: () -> Unit) {
         viewModelScope.launch {

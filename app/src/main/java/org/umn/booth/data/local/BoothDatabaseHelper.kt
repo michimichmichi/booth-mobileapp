@@ -9,6 +9,7 @@ import org.umn.booth.data.model.MenuItem
 import org.umn.booth.data.model.TableMember
 import org.umn.booth.data.model.TableSession
 import org.umn.booth.data.model.Venue
+import org.umn.booth.data.model.capacity
 
 class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, null, DATABASE_VERSION) {
 
@@ -717,7 +718,7 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
 
     fun bookSeat(sessionId: String, seatNumber: Int, guestName: String, guestInitials: String, hostUserId: String? = null): TableSession? {
         val session = getTableSessionById(sessionId) ?: return null
-        val capacity = if (session.isSport && session.playerLimit > 0) session.playerLimit else session.totalSeats
+        val capacity = session.capacity()
         if (session.circleType == "Booked" || session.closedAt != null || session.filledSeats >= capacity) return null
         val updatedMembers = session.members.toMutableList()
         updatedMembers.removeAll { it.seatNumber == seatNumber }

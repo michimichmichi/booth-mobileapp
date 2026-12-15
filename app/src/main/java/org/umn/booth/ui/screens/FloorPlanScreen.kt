@@ -68,6 +68,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import org.umn.booth.data.model.TableSession
+import org.umn.booth.data.model.capacity
+import org.umn.booth.data.model.isSportCategory
 import org.umn.booth.data.network.SupabaseClient
 import org.umn.booth.ui.components.InitialsAvatar
 import org.umn.booth.ui.theme.BoothPrimary
@@ -103,8 +105,7 @@ fun FloorPlanScreen(
         }
         return
     }
-    fun capacityFor(session: TableSession): Int =
-        if (session.isSport && session.playerLimit > 0) session.playerLimit else session.totalSeats
+    fun capacityFor(session: TableSession): Int = session.capacity()
     val selectedSeatNumber = uiState.selectedSeatNumber
     val isCurrentUserHost = currentSession.hostUserId == SupabaseClient.currentUserId()
 
@@ -112,7 +113,7 @@ fun FloorPlanScreen(
     var showCategoryDialog by remember { mutableStateOf(false) }
     var activityDescription by remember { mutableStateOf("") }
     var sportPlayerLimit by remember { mutableStateOf("") }
-    val isSportSession = currentSession.isSport || currentVenue.category.contains("sport", ignoreCase = true) || currentVenue.category.contains("padel", ignoreCase = true)
+    val isSportSession = currentSession.isSport || isSportCategory(currentVenue.category)
     val zones = listOf("All Zones", "Glasshouse", "Indoor Lounge", "Outdoor Canopy")
 
     val subtotal = uiState.subtotal

@@ -59,6 +59,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
+import org.umn.booth.data.model.capacity
 import org.umn.booth.viewmodel.VenueDetailViewModel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -560,7 +561,7 @@ fun VenueDetailScreen(
                 }
 
                 openTables.forEach { tableSession ->
-                    val remainingSeats = (tableSession.totalSeats - tableSession.filledSeats).coerceAtLeast(0)
+                    val remainingSeats = (tableSession.capacity() - tableSession.filledSeats).coerceAtLeast(0)
                     val isOneSeatLeft = remainingSeats == 1
                     val badgeText = if (isOneSeatLeft) "● 1 Seat Left!" else tableSession.circleType
                     val badgeColor = if (isOneSeatLeft) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
@@ -577,7 +578,7 @@ fun VenueDetailScreen(
                         hostRole = tableSession.hostRole,
                         timeAgo = "Live now",
                         initials = tableSession.hostInitials,
-                        seatsFilledText = "${tableSession.filledSeats} of ${tableSession.totalSeats} Seats Filled",
+                        seatsFilledText = "${tableSession.filledSeats} of ${tableSession.capacity()} Seats Filled",
                         filledAvatars = tableSession.members.map { it.initials },
                         emptySeatsCount = remainingSeats,
                         tags = tableSession.tags,

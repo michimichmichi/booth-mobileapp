@@ -842,14 +842,15 @@ object SupabaseClient {
         return try {
             val response = httpClient.patch("$supabaseUrl/rest/v1/table_sessions?id=eq.$sessionId") {
                 header("apikey", supabaseAnonKey); header("Authorization", "Bearer ${bearerToken()}")
-                header("Prefer", "return=minimal"); contentType(ContentType.Application.Json)
+                header("Prefer", "return=representation"); contentType(ContentType.Application.Json)
                 setBody(JSONObject().apply {
                     put("is_sport", true)
                     put("player_limit", playerLimit.coerceAtLeast(1))
                     put("court_price", courtPrice.coerceAtLeast(0))
                 }.toString())
             }
-            response.status.value in 200..299
+            if (response.status.value !in 200..299) false
+            else JSONArray(response.bodyAsText()).length() > 0
         } catch (_: Exception) { false }
     }
 

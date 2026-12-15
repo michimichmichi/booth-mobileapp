@@ -91,7 +91,9 @@ import kotlinx.coroutines.launch
 import org.umn.booth.data.model.ReservationTicket
 import org.umn.booth.data.model.MenuItem
 import org.umn.booth.data.model.TableSession
+import org.umn.booth.data.model.capacity
 import org.umn.booth.data.model.formatOperatingHours
+import org.umn.booth.data.model.isSportCategory
 import org.umn.booth.data.model.normalizeTime
 import org.umn.booth.data.model.parseOperatingHours
 import org.umn.booth.data.location.LocationHelper
@@ -502,10 +504,10 @@ fun MerchantDashboardScreen(
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 Text(
-                                                    text = "${table.filledSeats}/${table.totalSeats} seats",
+                                                    text = "${table.filledSeats}/${table.capacity()} seats",
                                                     fontSize = 11.sp,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = if (table.filledSeats >= table.totalSeats) Color.Red else MaterialTheme.colorScheme.primary
+                                                    color = if (table.filledSeats >= table.capacity()) Color.Red else MaterialTheme.colorScheme.primary
                                                 )
                                                 Text("Status is customer-controlled", fontSize = 10.sp, color = statusColor)
                                             }
@@ -575,10 +577,10 @@ fun MerchantDashboardScreen(
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "Occupancy: ${table.filledSeats}/${table.totalSeats} seats",
+                                    text = "Occupancy: ${table.filledSeats}/${table.capacity()} seats",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (table.filledSeats >= table.totalSeats) Color.Red else BoothSuccess
+                                    color = if (table.filledSeats >= table.capacity()) Color.Red else BoothSuccess
                                 )
                             }
 
@@ -740,7 +742,7 @@ fun MerchantDashboardScreen(
         var capacity by remember(showTableEditor) { mutableStateOf("") }
         var purpose by remember(showTableEditor) { mutableStateOf("") }
         var courtPrice by remember(showTableEditor) { mutableStateOf("") }
-        val isSportVenue = venue?.category?.contains("sport", ignoreCase = true) == true || venue?.category?.contains("padel", ignoreCase = true) == true
+        val isSportVenue = venue?.category?.let(::isSportCategory) == true
         AlertDialog(
             onDismissRequest = { showTableEditor = false },
             title = { Text("Add floor-plan space") },

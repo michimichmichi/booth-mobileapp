@@ -79,6 +79,14 @@ fun parseOperatingHours(value: String): Pair<String, String> {
 
 fun formatOperatingHours(open: String, close: String): String = "$open - $close"
 
+fun isSportCategory(category: String): Boolean =
+    listOf("sport", "padel", "badminton", "tennis").any { category.contains(it, ignoreCase = true) }
+
+fun TableSession.capacity(): Int {
+    val seats = totalSeats.coerceAtLeast(1)
+    return if (isSport && playerLimit > 0) playerLimit.coerceIn(1, seats) else seats
+}
+
 fun mergeReservationSummary(existingSummary: String, orderAmount: Int, orderSummary: String): String {
     val cleanOrder = orderSummary.trim()
     val hasOrder = orderAmount > 0 && cleanOrder.isNotBlank() && !cleanOrder.equals("No pre-order", ignoreCase = true)

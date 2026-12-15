@@ -117,6 +117,9 @@ create table if not exists public.table_sessions (
   members jsonb not null default '[]'::jsonb,
   opened_at timestamptz,
   closed_at timestamptz,
+  is_sport boolean not null default false,
+  court_price integer not null default 0 check (court_price >= 0),
+  player_limit integer not null default 0 check (player_limit >= 0),
   created_at timestamptz not null default now()
 );
 
@@ -143,7 +146,7 @@ declare
 begin
   if tg_op = 'DELETE' then target_venue := old.venue_id; else target_venue := new.venue_id; end if;
   update public.venues v
-  set active_booths_count = (select count(*) from public.table_sessions s where s.venue_id = target_venue and s.host_user_id is not null and s.circle_type <> 'Booked' and s.closed_at is null and s.filled_seats < s.total_seats)
+  set active_booths_count = (select count(*) from public.table_sessions s where s.venue_id = target_venue and s.host_user_id is not null and s.circle_type <> 'Booked' and s.closed_at is null and s.filled_seats < case when s.is_sport and s.player_limit > 0 then least(s.player_limit, s.total_seats) else s.total_seats end)
   where v.id = target_venue;
   if tg_op = 'DELETE' then return old; end if;
   return new;
@@ -155,7 +158,7 @@ create trigger table_sessions_refresh_venue_count
   after insert or update or delete on public.table_sessions
   for each row execute procedure public.refresh_venue_space_count();
 update public.venues v
-set active_booths_count = (select count(*) from public.table_sessions s where s.venue_id = v.id and s.host_user_id is not null and s.circle_type <> 'Booked' and s.closed_at is null and s.filled_seats < s.total_seats);
+set active_booths_count = (select count(*) from public.table_sessions s where s.venue_id = v.id and s.host_user_id is not null and s.circle_type <> 'Booked' and s.closed_at is null and s.filled_seats < case when s.is_sport and s.player_limit > 0 then least(s.player_limit, s.total_seats) else s.total_seats end);
 
 create table if not exists public.reservations (
   id text primary key,
@@ -396,7 +399,10 @@ as $$
 begin
   if auth.uid() is null then raise exception 'authentication required'; end if;
   update public.table_sessions
-  set filled_seats = least(total_seats, filled_seats + 1),
+  set filled_seats = least(
+        case when is_sport and player_limit > 0 then least(player_limit, total_seats) else total_seats end,
+        filled_seats + 1
+      ),
       circle_type = case when circle_type = 'Available' then 'Active Circle' else circle_type end,
       host_user_id = case when host_user_id is null then auth.uid() else host_user_id end,
       host_name = case when coalesce(host_name, '') = '' then p_guest_name else host_name end,
@@ -410,8 +416,8 @@ begin
   where id = p_session_id
     and closed_at is null
     and circle_type <> 'Booked'
-    and filled_seats < total_seats
-    and p_seat_number between 1 and total_seats
+    and filled_seats < case when is_sport and player_limit > 0 then least(player_limit, total_seats) else total_seats end
+    and p_seat_number between 1 and case when is_sport and player_limit > 0 then least(player_limit, total_seats) else total_seats end
     and not exists (
       select 1 from jsonb_array_elements(coalesce(members, '[]'::jsonb)) member
       where (member->>'seat_number')::integer = p_seat_number
@@ -431,6 +437,9 @@ alter table public.table_sessions add column if not exists visibility text not n
 alter table public.table_sessions add column if not exists description text not null default '';
 alter table public.table_sessions add column if not exists opened_at timestamptz;
 alter table public.table_sessions add column if not exists closed_at timestamptz;
+alter table public.table_sessions add column if not exists is_sport boolean not null default false;
+alter table public.table_sessions add column if not exists court_price integer not null default 0 check (court_price >= 0);
+alter table public.table_sessions add column if not exists player_limit integer not null default 0 check (player_limit >= 0);
 
 alter table public.venues enable row level security;
 alter table public.table_sessions enable row level security;
@@ -476,7 +485,8 @@ create policy "merchants can update own venue" on public.venues for update to au
 drop policy if exists "public can read table sessions" on public.table_sessions;
 drop policy if exists "public can read hosted tables" on public.table_sessions;
 create policy "public can read hosted tables" on public.table_sessions for select to anon, authenticated
-  using ((closed_at is null and circle_type <> 'Booked' and filled_seats < total_seats)
+  using ((closed_at is null and circle_type <> 'Booked'
+      and filled_seats < case when is_sport and player_limit > 0 then least(player_limit, total_seats) else total_seats end)
     or exists (select 1 from public.merchant_accounts m where m.user_id = auth.uid() and m.venue_id = table_sessions.venue_id));
 
 drop policy if exists "public can create table sessions" on public.table_sessions;
