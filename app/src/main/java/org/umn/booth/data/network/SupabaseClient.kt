@@ -96,14 +96,15 @@ object SupabaseClient {
             val response = httpClient.patch("$supabaseUrl/rest/v1/profiles?id=eq.$userId") {
                 header("apikey", supabaseAnonKey)
                 header("Authorization", "Bearer ${bearerToken()}")
-                header("Prefer", "return=minimal")
+                header("Prefer", "return=representation")
                 contentType(ContentType.Application.Json)
                 setBody(JSONObject().apply {
                     put("full_name", fullName.trim())
                     put("email", email.trim())
                 }.toString())
             }
-            response.status.value in 200..299
+            if (response.status.value !in 200..299) false
+            else JSONArray(response.bodyAsText()).length() > 0
         } catch (_: Exception) { false }
     }
 
@@ -421,10 +422,11 @@ object SupabaseClient {
         if (!isConfigured() || url.isBlank()) return false
         return try {
             val response = httpClient.patch("$supabaseUrl/rest/v1/profiles?id=eq.$userId") {
-                header("apikey", supabaseAnonKey); header("Authorization", "Bearer ${bearerToken()}"); header("Prefer", "return=minimal")
+                header("apikey", supabaseAnonKey); header("Authorization", "Bearer ${bearerToken()}"); header("Prefer", "return=representation")
                 contentType(ContentType.Application.Json); setBody(JSONObject().put("avatar_url", url).toString())
             }
-            response.status.value in 200..299
+            if (response.status.value !in 200..299) false
+            else JSONArray(response.bodyAsText()).length() > 0
         } catch (_: Exception) { false }
     }
 
@@ -743,11 +745,12 @@ object SupabaseClient {
         return try {
             val response = httpClient.patch("$supabaseUrl/rest/v1/reservations?ticket_code=eq.${ticketCode.trim()}&status=in.(ACTIVE,CHECKED_IN)") {
                 header("apikey", supabaseAnonKey); header("Authorization", "Bearer ${bearerToken()}")
-                header("Prefer", "return=minimal")
+                header("Prefer", "return=representation")
                 contentType(ContentType.Application.Json)
                 setBody(JSONObject().put("status", "COMPLETED").toString())
             }
-            response.status.value in 200..299
+            if (response.status.value !in 200..299) false
+            else JSONArray(response.bodyAsText()).length() > 0
         } catch (_: Exception) { false }
     }
 
@@ -837,11 +840,12 @@ object SupabaseClient {
         return try {
             val response = httpClient.patch("$supabaseUrl/rest/v1/table_sessions?id=eq.$sessionId") {
                 header("apikey", supabaseAnonKey); header("Authorization", "Bearer ${bearerToken()}")
-                header("Prefer", "return=minimal")
+                header("Prefer", "return=representation")
                 contentType(ContentType.Application.Json)
                 setBody(JSONObject().put("tags", JSONArray(tags.distinct())).toString())
             }
-            response.status.value in 200..299
+            if (response.status.value !in 200..299) false
+            else JSONArray(response.bodyAsText()).length() > 0
         } catch (_: Exception) { false }
     }
 
@@ -874,11 +878,12 @@ object SupabaseClient {
             val response = httpClient.patch("$supabaseUrl/rest/v1/reservations?ticket_code=eq.$ticketCode") {
                 header("apikey", supabaseAnonKey)
                 header("Authorization", "Bearer ${bearerToken()}")
-                header("Prefer", "return=minimal")
+                header("Prefer", "return=representation")
                 contentType(ContentType.Application.Json)
                 setBody(body.toString())
             }
-            response.status.value in 200..299
+            if (response.status.value !in 200..299) false
+            else JSONArray(response.bodyAsText()).length() > 0
         } catch (_: Exception) {
             false
         }
