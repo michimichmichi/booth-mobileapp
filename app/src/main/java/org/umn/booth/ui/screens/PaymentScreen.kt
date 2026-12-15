@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -77,7 +79,10 @@ fun PaymentScreen(
 
     Scaffold(
         topBar = {
-            Surface(color = MaterialTheme.colorScheme.background) {
+            Surface(
+                color = MaterialTheme.colorScheme.background,
+                modifier = Modifier.fillMaxWidth().statusBarsPadding()
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -93,7 +98,10 @@ fun PaymentScreen(
             }
         },
         bottomBar = {
-            Surface(modifier = Modifier.fillMaxWidth(), tonalElevation = 8.dp) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().navigationBarsPadding(),
+                tonalElevation = 8.dp
+            ) {
                 Button(
                     onClick = {
                         scope.launch {
