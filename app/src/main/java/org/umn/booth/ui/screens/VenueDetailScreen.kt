@@ -49,6 +49,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -102,7 +103,12 @@ fun VenueDetailScreen(
             if (uiState.isLoading) {
                 androidx.compose.material3.CircularProgressIndicator()
             } else {
-                Text("Venue unavailable. Check your connection and try again.")
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Venue unavailable. Check your connection and try again.")
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Button(onClick = { viewModel.loadVenue(venueId) }) { Text("Retry") }
+                    TextButton(onClick = onNavigateBack) { Text("Go back") }
+                }
             }
         }
         return

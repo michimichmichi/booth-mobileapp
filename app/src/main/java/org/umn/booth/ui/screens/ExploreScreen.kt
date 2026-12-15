@@ -68,6 +68,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import org.umn.booth.viewmodel.ExploreViewModel
@@ -123,7 +126,6 @@ fun ExploreScreen(
     }
 
     androidx.compose.runtime.LaunchedEffect(Unit) {
-        viewModel.startLocationUpdates()
         if (!LocationHelper.hasLocationPermission(context) && !viewModel.uiState.value.userLocation.isManual) {
             locationPermissionLauncher.launch(
                 arrayOf(
@@ -134,8 +136,20 @@ fun ExploreScreen(
         }
     }
 
-    DisposableEffect(Unit) {
-        onDispose { viewModel.stopLocationUpdates() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> viewModel.startLocationUpdates()
+                Lifecycle.Event.ON_STOP -> viewModel.stopLocationUpdates()
+                else -> {}
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            viewModel.stopLocationUpdates()
+        }
     }
 
     val categories = uiState.availableCategories

@@ -205,7 +205,7 @@ fun RatingPill(
             )
             Spacer(modifier = Modifier.width(3.dp))
             Text(
-                text = if (reviewCount != null) "$rating ($reviewCount+)" else "$rating",
+                text = if (reviewCount != null) "$rating ($reviewCount)" else "$rating",
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
