@@ -201,6 +201,44 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
         return venues
     }
 
+    fun deleteVenuesExcept(keepIds: Set<String>) {
+        val db = writableDatabase
+        val ids = mutableListOf<String>()
+        db.rawQuery("SELECT id FROM $TABLE_VENUES", null).use { c ->
+            while (c.moveToNext()) ids.add(c.getString(0))
+        }
+        ids.filter { it !in keepIds }.forEach { id ->
+            db.delete(TABLE_VENUES, "id = ?", arrayOf(id))
+        }
+    }
+
+    fun deleteTableSessionsExcept(keepIds: Set<String>, venueId: String? = null) {
+        val db = writableDatabase
+        val ids = mutableListOf<String>()
+        val query = if (venueId != null) {
+            db.rawQuery("SELECT id FROM $TABLE_SESSIONS WHERE venue_id = ?", arrayOf(venueId))
+        } else {
+            db.rawQuery("SELECT id FROM $TABLE_SESSIONS", null)
+        }
+        query.use { c ->
+            while (c.moveToNext()) ids.add(c.getString(0))
+        }
+        ids.filter { it !in keepIds }.forEach { id ->
+            db.delete(TABLE_SESSIONS, "id = ?", arrayOf(id))
+        }
+    }
+
+    fun deleteMenuItemsForVenueExcept(venueId: String, keepIds: Set<String>) {
+        val db = writableDatabase
+        val ids = mutableListOf<String>()
+        db.rawQuery("SELECT id FROM $TABLE_MENU_ITEMS WHERE venue_id = ?", arrayOf(venueId)).use { c ->
+            while (c.moveToNext()) ids.add(c.getString(0))
+        }
+        ids.filter { it !in keepIds }.forEach { id ->
+            db.delete(TABLE_MENU_ITEMS, "id = ?", arrayOf(id))
+        }
+    }
+
     fun upsertVenue(venue: Venue) {
         val values = ContentValues().apply {
             put("id", venue.id)

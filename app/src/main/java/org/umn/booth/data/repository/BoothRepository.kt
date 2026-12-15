@@ -108,11 +108,38 @@ class BoothRepository(context: Context) {
         }
     }
 
+    private fun pendingIds(types: Set<String>, vararg keys: String): Set<String> =
+        dbHelper.getPendingOperations()
+            .filter { it.type in types }
+            .mapNotNull { operation ->
+                val payload = runCatching { JSONObject(operation.payload) }.getOrNull() ?: return@mapNotNull null
+                keys.firstNotNullOfOrNull { key -> payload.optString(key).takeIf { it.isNotBlank() } }
+            }
+            .toSet()
+
+    private fun pendingTableSessionIds(): Set<String> =
+        pendingIds(setOf("TABLE_CREATE", "TABLE_STATUS", "TABLE_TAGS", "TABLE_SPORT"), "id") +
+            pendingIds(setOf("TABLE_BOOK_SEAT"), "session_id")
+
+    private fun pendingVenueIds(): Set<String> =
+        pendingIds(setOf("VENUE_UPDATE"), "id")
+
+    private fun pendingMenuUpsertIds(): Set<String> =
+        pendingIds(setOf("MENU_UPSERT"), "id")
+
+    private fun pendingMenuDeleteIds(): Set<String> =
+        pendingIds(setOf("MENU_DELETE"), "id")
+
     suspend fun getMenuItemsForVenue(venueId: String): List<MenuItem> = withContext(Dispatchers.IO) {
         if (isOnline()) {
-            val remote = SupabaseClient.getMenuItems(venueId).orEmpty()
-            remote.forEach(dbHelper::upsertMenuItem)
-            if (remote.isNotEmpty()) return@withContext remote
+            syncPendingOperations()
+            val remote = SupabaseClient.getMenuItems(venueId)
+            if (remote != null) {
+                remote.forEach(dbHelper::upsertMenuItem)
+                val keepIds = (remote.map { it.id }.toSet() + pendingMenuUpsertIds()) - pendingMenuDeleteIds()
+                dbHelper.deleteMenuItemsForVenueExcept(venueId, keepIds)
+                return@withContext dbHelper.getMenuItemsForVenue(venueId)
+            }
         }
         dbHelper.getMenuItemsForVenue(venueId)
     }
@@ -157,57 +184,59 @@ class BoothRepository(context: Context) {
     suspend fun getMenuItemsForTable(tableId: String): List<MenuItem> = withContext(Dispatchers.IO) {
         val session = dbHelper.getTableSessionById(tableId)
         if (session == null) return@withContext emptyList()
-        if (isOnline()) {
-            val remote = SupabaseClient.getMenuItems(session.venueId).orEmpty()
-            remote.forEach(dbHelper::upsertMenuItem)
-            if (remote.isNotEmpty()) return@withContext remote
-        }
-        dbHelper.getMenuItemsForVenue(session.venueId)
+        getMenuItemsForVenue(session.venueId)
     }
 
     suspend fun getVenues(): List<Venue> = withContext(Dispatchers.IO) {
         if (isOnline()) {
             syncPendingOperations()
             syncPendingReservations()
-            val remoteSessions = SupabaseClient.getTableSessions().orEmpty()
+            val remoteSessionsResult = SupabaseClient.getTableSessions()
+            val remoteSessions = remoteSessionsResult.orEmpty()
             val remoteDtos = SupabaseClient.getVenues()
-            if (!remoteDtos.isNullOrEmpty()) {
-                remoteDtos.map { dto ->
-                    val visitors = remoteSessions
-                        .filter { it.venueId == dto.id }
-                        .flatMap { session -> listOf(session.hostInitials) + session.members.map { it.initials } }
-                        .filter { it.isNotBlank() }
-                        .distinct()
-                        .take(5)
-                    val tableCategories = remoteSessions
-                        .filter { it.venueId == dto.id }
-                        .flatMap { it.tags }
-                        .map { it.trim() }
-                        .filter { it.isNotBlank() && !it.equals("Published", ignoreCase = true) }
-                        .distinct()
-                    Venue(
-                        id = dto.id,
-                        name = dto.name,
-                        category = cleanVenueCategory(dto.category),
-                        address = cleanVenueAddress(dto.address),
-                        distanceKm = dto.distanceKm,
-                        rating = dto.rating,
-                        reviewCount = dto.reviewCount,
-                        priceRange = cleanVenuePriceRange(dto.priceRange),
-                        operatingHours = dto.operatingHours,
-                        imageRes = R.drawable.ic_launcher_foreground,
-                        imageUrl = dto.imageUrl,
-                        amenities = dto.amenities,
-                        activeBoothsCount = dto.activeBoothsCount,
-                        isVerifiedPartner = dto.isVerifiedPartner,
-                        latitude = dto.latitude,
-                        longitude = dto.longitude,
-                        visitorInitials = visitors,
-                        tableCategories = tableCategories
-                    )
-                }.forEach(dbHelper::upsertVenue)
+            if (remoteSessionsResult != null) {
+                remoteSessions.forEach(dbHelper::addTableSession)
+                dbHelper.deleteTableSessionsExcept(remoteSessions.map { it.id }.toSet() + pendingTableSessionIds())
             }
-            remoteSessions.forEach(dbHelper::addTableSession)
+            if (remoteDtos != null) {
+                if (remoteDtos.isNotEmpty()) {
+                    remoteDtos.map { dto ->
+                        val visitors = remoteSessions
+                            .filter { it.venueId == dto.id }
+                            .flatMap { session -> listOf(session.hostInitials) + session.members.map { it.initials } }
+                            .filter { it.isNotBlank() }
+                            .distinct()
+                            .take(5)
+                        val tableCategories = remoteSessions
+                            .filter { it.venueId == dto.id }
+                            .flatMap { it.tags }
+                            .map { it.trim() }
+                            .filter { it.isNotBlank() && !it.equals("Published", ignoreCase = true) }
+                            .distinct()
+                        Venue(
+                            id = dto.id,
+                            name = dto.name,
+                            category = cleanVenueCategory(dto.category),
+                            address = cleanVenueAddress(dto.address),
+                            distanceKm = dto.distanceKm,
+                            rating = dto.rating,
+                            reviewCount = dto.reviewCount,
+                            priceRange = cleanVenuePriceRange(dto.priceRange),
+                            operatingHours = dto.operatingHours,
+                            imageRes = R.drawable.ic_launcher_foreground,
+                            imageUrl = dto.imageUrl,
+                            amenities = dto.amenities,
+                            activeBoothsCount = dto.activeBoothsCount,
+                            isVerifiedPartner = dto.isVerifiedPartner,
+                            latitude = dto.latitude,
+                            longitude = dto.longitude,
+                            visitorInitials = visitors,
+                            tableCategories = tableCategories
+                        )
+                    }.forEach(dbHelper::upsertVenue)
+                }
+                dbHelper.deleteVenuesExcept(remoteDtos.map { it.id }.toSet() + pendingVenueIds())
+            }
         }
         val cachedSessions = dbHelper.getAllTableSessions()
         dbHelper.getAllVenues().map { venue ->
@@ -256,9 +285,15 @@ class BoothRepository(context: Context) {
     suspend fun getTableSessionsForVenue(venueId: String): List<TableSession> = withContext(Dispatchers.IO) {
         if (isOnline()) {
             syncPendingOperations()
-            SupabaseClient.getTableSessions()
-                ?.filter { it.venueId == venueId }
-                ?.forEach(dbHelper::addTableSession)
+            val remote = SupabaseClient.getTableSessions()
+            if (remote != null) {
+                val venueSessions = remote.filter { it.venueId == venueId }
+                venueSessions.forEach(dbHelper::addTableSession)
+                dbHelper.deleteTableSessionsExcept(
+                    venueSessions.map { it.id }.toSet() + pendingTableSessionIds(),
+                    venueId = venueId
+                )
+            }
         }
         dbHelper.getTableSessionsByVenue(venueId)
     }
