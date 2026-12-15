@@ -70,10 +70,16 @@ fun FriendsScreen(
     val repository = remember { BoothRepository(context) }
     val scope = rememberCoroutineScope()
     var friendCodeInput by remember { mutableStateOf("") }
-    var friendInviteCode by remember { mutableStateOf<String?>(null) }
+    val invitePrefs = remember { context.getSharedPreferences("booth_friend_invites", 0) }
+    val invitePrefKey = userEmail.ifBlank { userInitials.ifBlank { "guest" } }
+    var friendInviteCode by remember { mutableStateOf(invitePrefs.getString(invitePrefKey, null)) }
     var message by remember { mutableStateOf<String?>(null) }
+    var isCreatingInvite by remember { mutableStateOf(false) }
+    var isAddingFriend by remember { mutableStateOf(false) }
     var inviteFriendName by remember { mutableStateOf<String?>(null) }
     var tableInviteCode by remember { mutableStateOf("") }
+    var tableInviteError by remember { mutableStateOf<String?>(null) }
+    var isValidatingTableInvite by remember { mutableStateOf(false) }
     val friends = remember { mutableStateListOf<String>() }
     var profiles by remember { mutableStateOf<Map<String, Pair<String, String>>>(emptyMap()) }
 
@@ -130,18 +136,26 @@ fun FriendsScreen(
                             Spacer(Modifier.width(8.dp))
                             Button(
                                 onClick = {
+                                    if (isAddingFriend) return@Button
+                                    isAddingFriend = true
                                     scope.launch {
-                                        val code = friendCodeInput.trim()
-                                        message = when {
-                                            code.isBlank() -> "Enter a friend code first."
-                                            !repository.friendInviteExists(code) -> "That friend code is invalid or expired."
-                                            repository.acceptFriendInvite(code, userEmail.ifBlank { userInitials }) -> {
-                                                reloadFriends(); friendCodeInput = ""; "Friend added."
+                                        try {
+                                            val code = friendCodeInput.trim()
+                                            message = when {
+                                                code.isBlank() -> "Enter a friend code first."
+                                                !repository.isOnline() -> "You are offline. Connect to the internet to add a friend."
+                                                !repository.friendInviteExists(code) -> "That friend code is invalid or expired."
+                                                repository.acceptFriendInvite(code, userEmail.ifBlank { userInitials }) -> {
+                                                    reloadFriends(); friendCodeInput = ""; "Friend added."
+                                                }
+                                                else -> "Could not add this friend."
                                             }
-                                            else -> "Could not add this friend."
+                                        } finally {
+                                            isAddingFriend = false
                                         }
                                     }
                                 },
+                                enabled = !isAddingFriend,
                                 modifier = Modifier.height(42.dp),
                                 contentPadding = PaddingValues(horizontal = 12.dp),
                                 shape = RoundedCornerShape(12.dp)
@@ -164,17 +178,24 @@ fun FriendsScreen(
                             Text(friendInviteCode ?: "No code created", modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                             Button(
                                 onClick = {
+                                    if (isCreatingInvite) return@Button
+                                    isCreatingInvite = true
                                     scope.launch {
-                                        val code = repository.createFriendInvite(userEmail.ifBlank { userInitials })
-                                        if (code != null) {
-                                            friendInviteCode = code
-                                            message = null
-                                        } else {
-                                            message = "Could not create an invite code. Check your connection and try again."
+                                        try {
+                                            val code = repository.createFriendInvite(userEmail.ifBlank { userInitials })
+                                            if (code != null) {
+                                                friendInviteCode = code
+                                                invitePrefs.edit().putString(invitePrefKey, code).apply()
+                                                message = null
+                                            } else {
+                                                message = "Could not create an invite code. Check your connection and try again."
+                                            }
+                                        } finally {
+                                            isCreatingInvite = false
                                         }
                                     }
                                 },
-                                enabled = friendInviteCode == null,
+                                enabled = friendInviteCode == null && !isCreatingInvite,
                                 modifier = Modifier.height(42.dp),
                                 contentPadding = PaddingValues(horizontal = 12.dp),
                                 shape = RoundedCornerShape(12.dp)
@@ -216,6 +237,7 @@ fun FriendsScreen(
                         Button(
                             onClick = {
                                 tableInviteCode = ""
+                                tableInviteError = null
                                 inviteFriendName = name
                             },
                             modifier = Modifier.fillMaxWidth().height(40.dp),
@@ -240,30 +262,47 @@ fun FriendsScreen(
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
                         value = tableInviteCode,
-                        onValueChange = { tableInviteCode = it.uppercase() },
+                        onValueChange = { tableInviteCode = it.uppercase(); tableInviteError = null },
                         placeholder = { Text("Table code") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
                     )
+                    tableInviteError?.let {
+                        Spacer(Modifier.height(6.dp))
+                        Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
+                    }
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
                         val code = tableInviteCode.trim()
-                        if (code.isNotBlank()) {
-                            val shareText = "Join my BOOTH table with code $code"
-                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, shareText)
+                        if (code.isNotBlank() && !isValidatingTableInvite) {
+                            isValidatingTableInvite = true
+                            scope.launch {
+                                try {
+                                    when {
+                                        !repository.isOnline() -> tableInviteError = "You are offline. Connect to check the table code."
+                                        repository.getCommunityByInviteCode(code) == null -> tableInviteError = "That table code was not found. Check the code and try again."
+                                        else -> {
+                                            val shareText = "Join my BOOTH table with code $code"
+                                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                                type = "text/plain"
+                                                putExtra(Intent.EXTRA_TEXT, shareText)
+                                            }
+                                            context.startActivity(Intent.createChooser(shareIntent, "Invite $friendName to a table"))
+                                            inviteFriendName = null
+                                        }
+                                    }
+                                } finally {
+                                    isValidatingTableInvite = false
+                                }
                             }
-                            context.startActivity(Intent.createChooser(shareIntent, "Invite $friendName to a table"))
-                            inviteFriendName = null
                         }
                     },
-                    enabled = tableInviteCode.isNotBlank()
-                ) { Text("Share invite") }
+                    enabled = tableInviteCode.isNotBlank() && !isValidatingTableInvite
+                ) { Text(if (isValidatingTableInvite) "Checking…" else "Share invite") }
             },
             dismissButton = {
                 TextButton(onClick = { inviteFriendName = null }) { Text("Cancel") }
