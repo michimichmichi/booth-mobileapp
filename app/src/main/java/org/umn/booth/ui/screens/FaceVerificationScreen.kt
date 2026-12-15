@@ -358,6 +358,19 @@ fun FaceVerificationScreen(
                             )
                         }
 
+                        if (aiErrorMessage?.contains("permission", ignoreCase = true) == true) {
+                            androidx.compose.material3.TextButton(onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        android.content.Intent(
+                                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                            android.net.Uri.fromParts("package", context.packageName, null)
+                                        )
+                                    )
+                                }
+                            }) { Text("Open app settings") }
+                        }
+
                         Spacer(modifier = Modifier.height(10.dp))
 
                     }

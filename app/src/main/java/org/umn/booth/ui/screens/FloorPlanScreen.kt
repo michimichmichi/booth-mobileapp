@@ -110,7 +110,12 @@ fun FloorPlanScreen(
     }
     if (currentSession == null || currentVenue == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(uiState.errorMessage ?: "No tables are available at this venue yet.")
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(uiState.errorMessage ?: "No tables are available at this venue yet.")
+                Spacer(modifier = Modifier.height(12.dp))
+                Button(onClick = { viewModel.loadTableAndVenue(venueId) }) { Text("Retry") }
+                OutlinedButton(onClick = onNavigateBack) { Text("Go back") }
+            }
         }
         return
     }
