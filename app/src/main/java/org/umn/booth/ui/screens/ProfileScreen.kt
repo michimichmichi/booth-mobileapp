@@ -113,6 +113,13 @@ fun ProfileScreen(
     var communityCount by remember { mutableStateOf<Int?>(null) }
     var savedVenues by remember { mutableStateOf<List<Venue>>(emptyList()) }
 
+    LaunchedEffect(showEditAccount) {
+        if (showEditAccount) {
+            editName = userName
+            editEmail = userEmail
+        }
+    }
+
     LaunchedEffect(userEmail) {
         if (SupabaseClient.isAuthenticated()) {
             val venues = repository.getVenues()
@@ -120,7 +127,9 @@ fun ProfileScreen(
                 .filterValues { it == true }.keys
             savedVenues = venues.filter { it.id in savedIds }
             val userId = SupabaseClient.currentUserId()
-            joinedTablesCount = repository.getAllReservations().count { it.status != "CANCELLED" }
+            joinedTablesCount = repository.getAllReservations().count {
+                it.status != "CANCELLED" && (userId == null || it.userId == userId)
+            }
             hostedTablesCount = repository.getAllTableSessions().count { it.hostUserId == userId }
             communityCount = repository.getJoinedCommunityIds().size
         }
