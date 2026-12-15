@@ -1,6 +1,6 @@
 package org.umn.booth.ui.screens
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,8 +42,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -67,12 +67,18 @@ fun PaymentScreen(
     val scope = rememberCoroutineScope()
     var paymentError by remember { mutableStateOf<String?>(null) }
     var activeTicket by remember { mutableStateOf<org.umn.booth.data.model.ReservationTicket?>(null) }
+    var loadingTicket by remember { mutableStateOf(true) }
+    var isProcessing by remember { mutableStateOf(false) }
 
     LaunchedEffect(tableId) {
-        activeTicket = repository.getActiveReservation()
+        try {
+            activeTicket = repository.getActiveReservation()
+        } finally {
+            loadingTicket = false
+        }
     }
 
-    val displayTotal = (activeTicket?.totalAmount ?: 0) + amount
+    val displayTotal = activeTicket?.let { it.totalAmount + amount }
     val displaySummary = activeTicket?.let {
         mergeReservationSummary(it.itemsSummary, amount, itemsSummary)
     } ?: itemsSummary
@@ -104,19 +110,26 @@ fun PaymentScreen(
             ) {
                 Button(
                     onClick = {
+                        if (isProcessing) return@Button
+                        isProcessing = true
                         scope.launch {
-                            val ticket = activeTicket ?: repository.getActiveReservation()
-                            if (ticket == null) {
-                                paymentError = "No active reservation was found for this payment."
-                            } else {
-                                paymentError = null
-                                val finalTotal = ticket.totalAmount + amount
-                                val finalSummary = mergeReservationSummary(ticket.itemsSummary, amount, itemsSummary)
-                                repository.markReservationPaid(ticket.ticketCode, finalTotal, finalSummary)
-                                onPaymentSuccess()
+                            try {
+                                val ticket = activeTicket ?: repository.getActiveReservation()
+                                if (ticket == null) {
+                                    paymentError = "No active reservation was found for this payment."
+                                } else {
+                                    paymentError = null
+                                    val finalTotal = ticket.totalAmount + amount
+                                    val finalSummary = mergeReservationSummary(ticket.itemsSummary, amount, itemsSummary)
+                                    repository.markReservationPaid(ticket.ticketCode, finalTotal, finalSummary)
+                                    onPaymentSuccess()
+                                }
+                            } finally {
+                                isProcessing = false
                             }
                         }
                     },
+                    enabled = !loadingTicket && !isProcessing,
                     modifier = Modifier.fillMaxWidth().padding(16.dp).height(52.dp),
                     shape = RoundedCornerShape(14.dp)
                 ) {
@@ -143,7 +156,7 @@ fun PaymentScreen(
                         Text("QRIS payment", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     }
                     Spacer(Modifier.height(8.dp))
-                    Text("Scan this one-time code in your banking or e-wallet app.", fontSize = 13.sp)
+                    Text("Show or scan this reference at the counter (local demo checkout).", fontSize = 13.sp)
                 }
             }
 
@@ -154,7 +167,12 @@ fun PaymentScreen(
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(18.dp)) {
                     Text("AMOUNT", fontSize = 11.sp, color = Color(0xFF64748B), fontWeight = FontWeight.Bold)
-                    Text("Rp ${String.format("%,d", displayTotal).replace(',', '.')}", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF0F172A))
+                    Text(
+                        if (displayTotal == null) "Loading…" else "Rp ${String.format("%,d", displayTotal).replace(',', '.')}",
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color(0xFF0F172A)
+                    )
                     Spacer(Modifier.height(14.dp))
                     PaymentQrCode(paymentReference, Modifier.size(220.dp))
                     Spacer(Modifier.height(12.dp))
@@ -175,23 +193,16 @@ fun PaymentScreen(
 
 @Composable
 private fun PaymentQrCode(value: String, modifier: Modifier = Modifier) {
-    val seed = remember(value) { value.fold(0) { total, character -> total * 31 + character.code } }
-    Canvas(modifier.background(Color.White).padding(10.dp)) {
-        val cells = 29
-        val cell = size.minDimension / cells
-        fun finder(row: Int, col: Int): Boolean {
-            val edge = row == 0 || row == 6 || col == 0 || col == 6
-            val center = row in 2..4 && col in 2..4
-            return edge || center
-        }
-        for (row in 0 until cells) for (col in 0 until cells) {
-            val inFinder = when {
-                row < 7 && col < 7 -> finder(row, col)
-                row < 7 && col >= cells - 7 -> finder(row, col - (cells - 7))
-                row >= cells - 7 && col < 7 -> finder(row - (cells - 7), col)
-                else -> ((seed + row * 17 + col * 31) and 3) != 0
-            }
-            if (inFinder) drawRect(Color.Black, Offset(col * cell, row * cell), androidx.compose.ui.geometry.Size(cell * .9f, cell * .9f))
+    val bitmap = remember(value) { org.umn.booth.data.qr.generateQrBitmap(value, 512) }
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap.asImageBitmap(),
+            contentDescription = "Payment reference QR code",
+            modifier = modifier
+        )
+    } else {
+        Box(modifier = modifier.background(Color.White), contentAlignment = Alignment.Center) {
+            Text("QR unavailable", color = Color(0xFF0F172A))
         }
     }
 }
