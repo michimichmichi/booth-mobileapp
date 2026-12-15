@@ -264,7 +264,7 @@ object SupabaseClient {
                         reviewCount = obj.optInt("review_count", 0),
                         priceRange = obj.optString("price_range", ""),
                         operatingHours = obj.optString("operating_hours", ""),
-                        imageUrl = obj.optString("image_url", null),
+                        imageUrl = nullableString(obj, "image_url"),
                         amenities = amenitiesList,
                         activeBoothsCount = obj.optInt("active_booths_count", 0),
                         isVerifiedPartner = obj.optBoolean("is_verified_partner", false),
@@ -470,8 +470,8 @@ object SupabaseClient {
                             tags = tags,
                             members = members,
                             hostUserId = nullableString(row, "host_user_id"),
-                            visibility = row.optString("visibility", "PUBLIC"),
-                            description = row.optString("description"),
+                            visibility = nullableString(row, "visibility") ?: "PUBLIC",
+                            description = nullableString(row, "description") ?: "",
                             openedAt = nullableString(row, "opened_at"),
                             closedAt = nullableString(row, "closed_at"),
                             isSport = row.optBoolean("is_sport", false),
@@ -518,12 +518,12 @@ object SupabaseClient {
                     add(MenuItem(
                         id = row.optString("id"),
                         name = row.optString("name"),
-                        category = row.optString("category"),
-                        description = row.optString("description"),
+                        category = nullableString(row, "category") ?: "",
+                        description = nullableString(row, "description") ?: "",
                         price = row.optInt("price"),
                         imageRes = R.drawable.ic_launcher_foreground,
                         venueId = venueId,
-                        imageUrl = row.optString("image_url").takeIf { it.isNotBlank() }
+                        imageUrl = nullableString(row, "image_url")
                     ))
                 }
             }
@@ -778,9 +778,9 @@ object SupabaseClient {
                             isPaid = row.optBoolean("is_paid"),
                             totalAmount = row.optInt("total_amount"),
                             itemsSummary = row.optString("items_summary"),
-                            status = row.optString("status", "ACTIVE"),
-                            userId = row.optString("owner_id").takeIf { it.isNotBlank() },
-                            venueId = row.optString("venue_id").takeIf { it.isNotBlank() },
+                            status = nullableString(row, "status") ?: "ACTIVE",
+                            userId = nullableString(row, "owner_id"),
+                            venueId = nullableString(row, "venue_id"),
                             createdAtMillis = nullableString(row, "created_at")?.let { raw ->
                                 runCatching { java.time.OffsetDateTime.parse(raw).toInstant().toEpochMilli() }.getOrNull()
                             }
