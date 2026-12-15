@@ -87,6 +87,12 @@ fun TableSession.capacity(): Int {
     return if (isSport && playerLimit > 0) playerLimit.coerceIn(1, seats) else seats
 }
 
+fun TableSession.memberAtSeat(seatNumber: Int): TableMember? =
+    members.firstOrNull { it.seatNumber == seatNumber }
+
+fun TableSession.firstFreeSeat(): Int? =
+    (1..capacity()).firstOrNull { memberAtSeat(it) == null }
+
 fun mergeReservationSummary(existingSummary: String, orderAmount: Int, orderSummary: String): String {
     val cleanOrder = orderSummary.trim()
     val hasOrder = orderAmount > 0 && cleanOrder.isNotBlank() && !cleanOrder.equals("No pre-order", ignoreCase = true)

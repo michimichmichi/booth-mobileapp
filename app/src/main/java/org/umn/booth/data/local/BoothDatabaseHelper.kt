@@ -720,9 +720,9 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
         val session = getTableSessionById(sessionId) ?: return null
         val capacity = session.capacity()
         if (session.circleType == "Booked" || session.closedAt != null || session.filledSeats >= capacity) return null
+        if (seatNumber !in 1..capacity || session.members.any { it.seatNumber == seatNumber }) return null
         val updatedMembers = session.members.toMutableList()
-        updatedMembers.removeAll { it.seatNumber == seatNumber }
-        val becomesHost = session.hostName.isBlank() && updatedMembers.isEmpty()
+        val becomesHost = session.hostName.isBlank()
         updatedMembers.add(
             TableMember(
                 name = guestName,
@@ -731,7 +731,7 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
                 seatNumber = seatNumber
             )
         )
-        val newFilledSeats = updatedMembers.size.coerceAtMost(capacity)
+        val newFilledSeats = (session.filledSeats + 1).coerceAtMost(capacity)
         val updatedSession = session.copy(
             members = updatedMembers,
             filledSeats = newFilledSeats,

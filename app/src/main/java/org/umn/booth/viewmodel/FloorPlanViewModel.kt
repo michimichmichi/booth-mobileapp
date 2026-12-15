@@ -13,6 +13,7 @@ import org.umn.booth.data.model.ReservationTicket
 import org.umn.booth.data.model.TableSession
 import org.umn.booth.data.model.Venue
 import org.umn.booth.data.model.capacity
+import org.umn.booth.data.model.firstFreeSeat
 import org.umn.booth.data.model.isSportCategory
 import org.umn.booth.data.repository.BoothRepository
 import org.umn.booth.data.network.SupabaseClient
@@ -70,9 +71,7 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
             } ?: availableTables.firstOrNull { it.hostName.isBlank() } ?: availableTables.firstOrNull()
             val remoteMenu = session?.let { repository.getMenuItemsForTable(it.id) }.orEmpty()
 
-            val nextOpenSeat = if (session != null && session.filledSeats < session.capacity()) {
-                session.filledSeats + 1
-            } else 1
+            val nextOpenSeat = session?.firstFreeSeat() ?: 1
 
             _uiState.update {
                 it.copy(
@@ -89,9 +88,7 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun selectTable(session: TableSession) {
-        val nextOpenSeat = if (session.filledSeats < session.capacity()) {
-            session.filledSeats + 1
-        } else 1
+        val nextOpenSeat = session.firstFreeSeat() ?: 1
         _uiState.update {
             it.copy(session = session, selectedSeatNumber = nextOpenSeat)
         }
