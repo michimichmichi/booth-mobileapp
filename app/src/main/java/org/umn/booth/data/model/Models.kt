@@ -79,6 +79,20 @@ fun parseOperatingHours(value: String): Pair<String, String> {
 
 fun formatOperatingHours(open: String, close: String): String = "$open - $close"
 
+fun isValidRegistrationPassword(password: String): Boolean =
+    password.length >= 8 && password.any { it.isDigit() || !it.isLetterOrDigit() }
+
+fun normalizeIndonesianPhone(phone: String): String? {
+    val digits = phone.filter(Char::isDigit)
+    val local = when {
+        digits.startsWith("62") -> digits.drop(2)
+        digits.startsWith("0") -> digits.drop(1)
+        else -> digits
+    }
+    if (local.length !in 9..12 || !local.startsWith("8")) return null
+    return "+62$local"
+}
+
 fun isSportCategory(category: String): Boolean =
     listOf("sport", "padel", "badminton", "tennis").any { category.contains(it, ignoreCase = true) }
 
