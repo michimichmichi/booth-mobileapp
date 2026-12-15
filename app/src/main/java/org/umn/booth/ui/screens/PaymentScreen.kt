@@ -67,12 +67,14 @@ fun PaymentScreen(
     val scope = rememberCoroutineScope()
     var paymentError by remember { mutableStateOf<String?>(null) }
     var activeTicket by remember { mutableStateOf<org.umn.booth.data.model.ReservationTicket?>(null) }
+    var tableNumber by remember { mutableStateOf<String?>(null) }
     var loadingTicket by remember { mutableStateOf(true) }
     var isProcessing by remember { mutableStateOf(false) }
 
     LaunchedEffect(tableId) {
         try {
             activeTicket = repository.getActiveReservation()
+            tableNumber = repository.getTableSessionById(tableId)?.tableNumber?.takeIf { it.isNotBlank() }
         } finally {
             loadingTicket = false
         }
@@ -181,7 +183,7 @@ fun PaymentScreen(
                 }
             }
 
-            Text("Table $tableId", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text(tableNumber?.let { "Table $it" } ?: "Table", fontWeight = FontWeight.Bold, fontSize = 14.sp)
             Text(displaySummary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
             paymentError?.let { error ->
                 Text(error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)

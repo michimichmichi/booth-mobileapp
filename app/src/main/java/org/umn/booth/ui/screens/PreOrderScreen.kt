@@ -67,22 +67,26 @@ fun PreOrderScreen(
     onNavigateBack: () -> Unit,
     onConfirmAndPay: (Int, String) -> Unit
 ) {
-    val quantities = remember { mutableStateMapOf<String, Int>() }
-    var selectedCategory by remember { mutableStateOf("ALL") }
+    val viewModel: org.umn.booth.viewmodel.PreOrderViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    val quantities = viewModel.quantities
+    val selectedCategory = viewModel.selectedCategory
     var menuItems by remember { mutableStateOf<List<MenuItem>>(emptyList()) }
     var isLoadingMenu by remember { mutableStateOf(true) }
+    var tableNumber by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val repository = remember { BoothRepository(context) }
 
     LaunchedEffect(tableId) {
         isLoadingMenu = true
         menuItems = repository.getMenuItemsForTable(tableId)
+        tableNumber = repository.getTableSessionById(tableId)?.tableNumber?.takeIf { it.isNotBlank() }
         isLoadingMenu = false
     }
 
-    val categories = listOf("ALL" to "All Items (${menuItems.size})") + menuItems.map { it.category }.distinct().map { it to it }
+    val categories = listOf("ALL" to "All Items (${menuItems.size})") +
+        menuItems.map { it.category }.filter { it.isNotBlank() }.distinct().map { it to it }
     val visibleMenuItems = if (selectedCategory == "ALL") menuItems else menuItems.filter { it.category == selectedCategory }
-    val subtotal = menuItems.sumOf { (quantities[it.id] ?: 0) * it.price }
+    val subtotal = menuItems.sumOf { (quantities[it.id] ?: 0).toLong() * it.price }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     val totalItems = menuItems.sumOf { quantities[it.id] ?: 0 }
 
     Scaffold(
@@ -110,7 +114,7 @@ fun PreOrderScreen(
                     Spacer(modifier = Modifier.width(4.dp))
                     Column {
                         Text(
-                            text = "Table $tableId",
+                            text = tableNumber?.let { "Table $it" } ?: "Table",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -210,7 +214,7 @@ fun PreOrderScreen(
                         val isSelected = selectedCategory == category
                         FilterChip(
                             selected = isSelected,
-                            onClick = { selectedCategory = category },
+                            onClick = { viewModel.selectedCategory = category },
                             label = { Text(label, fontWeight = FontWeight.Medium, fontSize = 12.sp) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.primary,
@@ -236,7 +240,7 @@ fun PreOrderScreen(
                     MenuItemCard(
                         item = item,
                         qty = quantities[item.id] ?: 0,
-                        onIncrease = { quantities[item.id] = (quantities[item.id] ?: 0) + 1 },
+                        onIncrease = { quantities[item.id] = ((quantities[item.id] ?: 0) + 1).coerceAtMost(10) },
                         onDecrease = { quantities[item.id] = ((quantities[item.id] ?: 0) - 1).coerceAtLeast(0) }
                     )
                 }
