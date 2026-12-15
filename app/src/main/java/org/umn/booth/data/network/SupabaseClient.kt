@@ -911,10 +911,11 @@ object SupabaseClient {
         }
     }
 
-    suspend fun checkInReservation(ticketCode: String): Boolean {
+    suspend fun checkInReservation(ticketCode: String, venueId: String? = null): Boolean {
         if (!isConfigured() || ticketCode.isBlank()) return false
+        val venueFilter = venueId?.takeIf { it.isNotBlank() }?.let { "&venue_id=eq.$it" }.orEmpty()
         return try {
-            val response = httpClient.patch("$supabaseUrl/rest/v1/reservations?ticket_code=eq.${ticketCode.trim()}&status=eq.ACTIVE") {
+            val response = httpClient.patch("$supabaseUrl/rest/v1/reservations?ticket_code=eq.${ticketCode.trim()}&status=eq.ACTIVE$venueFilter") {
                 header("apikey", supabaseAnonKey)
                 header("Authorization", "Bearer ${bearerToken()}")
                 header("Prefer", "return=representation")

@@ -88,13 +88,8 @@ class BoothRepository(context: Context) {
         if (ticketCode.isBlank()) return@withContext false
         if (isOnline()) {
             // Only update the offline cache after Supabase authorizes the merchant check-in.
-            val accepted = SupabaseClient.checkInReservation(ticketCode)
+            val accepted = SupabaseClient.checkInReservation(ticketCode, venueId)
             if (accepted) dbHelper.markReservationCheckedIn(ticketCode)
-            else dbHelper.enqueueOperation(
-                "reservation-checkin-$ticketCode",
-                "RESERVATION_CHECKIN",
-                JSONObject().apply { put("ticket_code", ticketCode); venueId?.let { put("venue_id", it) } }.toString()
-            )
             accepted
         } else {
             // Offline merchant check-in is allowed for the demo; it remains local until the
