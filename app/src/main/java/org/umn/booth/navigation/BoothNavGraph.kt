@@ -563,6 +563,7 @@ fun BoothNavGraph(
                 },
                 onLogout = {
                     repository.clearPrivateCache()
+                    SupabaseClient.signOut()
                     navController.navigate(Screen.MerchantLogin.route) {
                         popUpTo(0) { inclusive = true }
                     }
