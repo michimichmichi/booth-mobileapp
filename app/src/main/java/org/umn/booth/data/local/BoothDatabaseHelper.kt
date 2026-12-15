@@ -299,6 +299,10 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
         cursor.use { c ->
             if (c.moveToFirst()) {
                 val amenities = c.getString(c.getColumnIndexOrThrow("amenities")).split("|||").filter { it.isNotEmpty() }
+                val latIdx = c.getColumnIndex("latitude")
+                val lngIdx = c.getColumnIndex("longitude")
+                val lat = if (latIdx != -1 && !c.isNull(latIdx)) c.getDouble(latIdx) else -6.2558
+                val lng = if (lngIdx != -1 && !c.isNull(lngIdx)) c.getDouble(lngIdx) else 106.6293
                 return Venue(
                     id = c.getString(c.getColumnIndexOrThrow("id")),
                     name = c.getString(c.getColumnIndexOrThrow("name")),
@@ -313,7 +317,9 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
                     imageUrl = c.getString(c.getColumnIndexOrThrow("image_url")),
                     amenities = amenities,
                     activeBoothsCount = c.getInt(c.getColumnIndexOrThrow("active_booths_count")),
-                    isVerifiedPartner = c.getInt(c.getColumnIndexOrThrow("is_verified_partner")) == 1
+                    isVerifiedPartner = c.getInt(c.getColumnIndexOrThrow("is_verified_partner")) == 1,
+                    latitude = lat,
+                    longitude = lng
                 )
             }
         }
