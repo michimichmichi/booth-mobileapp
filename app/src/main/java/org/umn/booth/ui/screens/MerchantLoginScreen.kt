@@ -211,8 +211,7 @@ fun MerchantLoginScreen(
                     scope.launch {
                         try {
                             val email = emailInput.trim()
-                            val emailValid = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$").matches(email)
-                            if (!emailValid || passwordInput.length < 6 || passwordInput.isBlank() || (signup && fullNameInput.isBlank())) {
+                            if (!org.umn.booth.data.model.isValidEmail(email) || passwordInput.length < 6 || passwordInput.isBlank() || (signup && fullNameInput.isBlank())) {
                                 formMessage = "Enter your name, a valid email, and a password of at least 6 characters."
                                 return@launch
                             }

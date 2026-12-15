@@ -13,6 +13,16 @@ class RegistrationValidationTest {
         assertFalse(isValidRegistrationPassword("onlyletters"))
         assertTrue(isValidRegistrationPassword("password1"))
         assertTrue(isValidRegistrationPassword("password!"))
+        assertFalse(isValidRegistrationPassword("        "))
+        assertFalse(isValidRegistrationPassword("password "))
+    }
+
+    @Test
+    fun validatesEmailFormat() {
+        assertTrue(isValidEmail("user@example.com"))
+        assertFalse(isValidEmail("a@@b.com"))
+        assertFalse(isValidEmail("a@b."))
+        assertFalse(isValidEmail("no-at-sign"))
     }
 
     @Test

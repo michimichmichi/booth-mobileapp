@@ -80,7 +80,12 @@ fun parseOperatingHours(value: String): Pair<String, String> {
 fun formatOperatingHours(open: String, close: String): String = "$open - $close"
 
 fun isValidRegistrationPassword(password: String): Boolean =
-    password.length >= 8 && password.any { it.isDigit() || !it.isLetterOrDigit() }
+    password.length >= 8 &&
+        password.isNotBlank() &&
+        password.any { it.isDigit() || (!it.isLetterOrDigit() && !it.isWhitespace()) }
+
+fun isValidEmail(value: String): Boolean =
+    Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$").matches(value.trim())
 
 fun normalizeIndonesianPhone(phone: String): String? {
     val digits = phone.filter(Char::isDigit)

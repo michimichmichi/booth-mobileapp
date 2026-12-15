@@ -73,7 +73,7 @@ fun RegistrationScreen(
     var fullName by rememberSaveable { mutableStateOf("") }
     var email by rememberSaveable { mutableStateOf("") }
     var phone by rememberSaveable { mutableStateOf("") }
-    var password by rememberSaveable { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
     var agreedToTerms by rememberSaveable { mutableStateOf(false) }
 
@@ -81,7 +81,7 @@ fun RegistrationScreen(
 
     val normalizedPhone = normalizeIndonesianPhone(phone)
     val isFullNameValid = fullName.trim().length >= 3
-    val isEmailValid = email.contains("@") && email.contains(".")
+    val isEmailValid = org.umn.booth.data.model.isValidEmail(email)
     val isPhoneValid = normalizedPhone != null
     val isPasswordValid = isValidRegistrationPassword(password)
     val isFormValid = isFullNameValid && isEmailValid && isPhoneValid && isPasswordValid && agreedToTerms
@@ -513,7 +513,7 @@ fun RegistrationScreen(
                         0 -> password.isNotEmpty()
                         1 -> password.length >= 6
                         2 -> password.length >= 8
-                        3 -> password.any { it.isDigit() || !it.isLetterOrDigit() }
+                        3 -> password.any { it.isDigit() || (!it.isLetterOrDigit() && !it.isWhitespace()) }
                         else -> false
                     }
                     Box(
