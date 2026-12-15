@@ -166,7 +166,7 @@ fun BoothNavGraph(
                             val merchantVenue = SupabaseClient.getLinkedMerchantVenue()
                             when {
                                 merchantVenue != null -> Screen.MerchantDashboard.createRoute(merchantVenue)
-                                !avatar.isNullOrBlank() && SupabaseClient.getCurrentProfileFaceVerified() == false -> {
+                                !avatar.isNullOrBlank() && SupabaseClient.getCurrentProfileFaceVerified() != true -> {
                                     if (userProfileBitmap == null) {
                                         session.userProfileBitmap = SupabaseClient.downloadImageBitmap(avatar)
                                     }
@@ -250,7 +250,7 @@ fun BoothNavGraph(
                         }
                         val avatarUrl = SupabaseClient.getCurrentProfileAvatarUrl()
                         session.userProfileBitmap = avatarUrl?.let { SupabaseClient.downloadImageBitmap(it) }
-                        val nextRoute = if (userProfileBitmap != null && SupabaseClient.getCurrentProfileFaceVerified() == false) {
+                        val nextRoute = if (userProfileBitmap != null && SupabaseClient.getCurrentProfileFaceVerified() != true) {
                             Screen.FaceVerification.route
                         } else {
                             Screen.Explore.route
