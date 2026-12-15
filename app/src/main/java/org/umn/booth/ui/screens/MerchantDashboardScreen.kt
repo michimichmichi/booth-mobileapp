@@ -171,7 +171,7 @@ fun MerchantDashboardScreen(
             repository.getVenues()
             val currentVenue = repository.getVenueById(venueId)
             val venueTables = repository.getTableSessionsForVenue(venueId)
-            val venueOrders = currentVenue?.let { repository.getReservationsForVenue(it.name) } ?: emptyList()
+            val venueOrders = currentVenue?.let { repository.getReservationsForVenue(venueId) } ?: emptyList()
             val venueMenu = repository.getMenuItemsForVenue(venueId)
             venue = currentVenue
             tables = venueTables

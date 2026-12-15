@@ -663,10 +663,10 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
         return list
     }
 
-    fun getReservationsForVenue(venueNameKeyword: String): List<ReservationTicket> {
+    fun getReservationsForVenueId(venueId: String): List<ReservationTicket> {
         val list = mutableListOf<ReservationTicket>()
         val db = readableDatabase
-        val cursor = db.rawQuery("SELECT * FROM $TABLE_RESERVATIONS WHERE venue_name LIKE ? ORDER BY created_at DESC", arrayOf("%$venueNameKeyword%"))
+        val cursor = db.rawQuery("SELECT * FROM $TABLE_RESERVATIONS WHERE venue_id = ? ORDER BY created_at DESC", arrayOf(venueId))
         cursor.use { c ->
             while (c.moveToNext()) {
                 list.add(parseReservationRow(c))

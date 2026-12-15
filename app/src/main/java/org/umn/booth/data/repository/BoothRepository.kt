@@ -326,7 +326,7 @@ class BoothRepository(context: Context) {
         dbHelper.getAllReservations()
     }
 
-    suspend fun getReservationsForVenue(venueNameKeyword: String): List<ReservationTicket> = withContext(Dispatchers.IO) {
+    suspend fun getReservationsForVenue(venueId: String): List<ReservationTicket> = withContext(Dispatchers.IO) {
         if (isOnline()) syncPendingOperations()
         val protectedTickets = pendingReservationTicketCodes()
         SupabaseClient.getReservations()?.forEach {
@@ -334,7 +334,7 @@ class BoothRepository(context: Context) {
                 dbHelper.insertOrUpdateReservation(it, syncStatus = "SYNCED")
             }
         }
-        dbHelper.getReservationsForVenue(venueNameKeyword)
+        dbHelper.getReservationsForVenueId(venueId)
     }
 
     suspend fun getReservationByCode(ticketCode: String): ReservationTicket? = withContext(Dispatchers.IO) {
@@ -342,7 +342,8 @@ class BoothRepository(context: Context) {
     }
 
     suspend fun getLatestReservation(): ReservationTicket? = withContext(Dispatchers.IO) {
-        dbHelper.getLatestReservation()
+        val currentUser = SupabaseClient.currentUserId()
+        dbHelper.getAllReservations().firstOrNull { currentUser == null || it.userId == currentUser }
     }
 
     suspend fun getActiveReservation(): ReservationTicket? = withContext(Dispatchers.IO) {
@@ -354,7 +355,8 @@ class BoothRepository(context: Context) {
     }
 
     suspend fun getReservationHistory(): List<ReservationTicket> = withContext(Dispatchers.IO) {
-        dbHelper.getReservationHistory()
+        val currentUser = SupabaseClient.currentUserId()
+        dbHelper.getReservationHistory().filter { currentUser == null || it.userId == currentUser }
     }
 
     suspend fun finishReservation(ticketCode: String) = withContext(Dispatchers.IO) {

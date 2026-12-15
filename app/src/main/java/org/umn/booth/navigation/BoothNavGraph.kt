@@ -551,6 +551,7 @@ fun BoothNavGraph(
                     }
                 },
                 onLogout = {
+                    repository.clearPrivateCache()
                     navController.navigate(Screen.MerchantLogin.route) {
                         popUpTo(0) { inclusive = true }
                     }
