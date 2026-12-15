@@ -75,8 +75,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.activity.compose.BackHandler
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import org.umn.booth.ui.components.InitialsAvatar
 import org.umn.booth.ui.theme.BoothPrimary
 import org.umn.booth.ui.theme.BoothSuccess
@@ -104,15 +107,18 @@ fun FaceVerificationScreen(
     var aiErrorMessage by remember { mutableStateOf<String?>(null) }
 
     val context = LocalContext.current
+    BackHandler(enabled = isCompleting) { }
 
     // Real-time camera capture for face verification
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicturePreview()
     ) { bitmap ->
         if (bitmap != null) {
+            aiErrorMessage = null
             liveFaceBitmap = bitmap
             verificationState = VerificationState.MATCHING
         } else {
+            liveFaceBitmap = null
             aiErrorMessage = "No camera image was captured. Try again."
             verificationState = VerificationState.READY
         }
@@ -135,6 +141,12 @@ fun FaceVerificationScreen(
     }
 
     fun triggerRealtimeCamera() {
+        if (verificationState != VerificationState.READY || isCompleting) return
+        if (profileBitmap == null) {
+            aiErrorMessage = "A profile photo is required before face verification. Go back and add one."
+            return
+        }
+        aiErrorMessage = null
         val permissionCheck = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA)
         if (permissionCheck == PackageManager.PERMISSION_GRANTED) {
             try {
@@ -157,7 +169,9 @@ fun FaceVerificationScreen(
 
             val live = liveFaceBitmap
             if (live != null) {
-                val comparison = org.umn.booth.data.ai.FaceMatchEngine.compareFaces(profileBitmap, live)
+                val comparison = withContext(Dispatchers.IO) {
+                    org.umn.booth.data.ai.FaceMatchEngine.compareFaces(profileBitmap, live)
+                }
                 if (comparison.isMatch) {
                     statusText = "Comparing with registered profile geometry..."
                     matchProgress = 0.75f
@@ -169,12 +183,14 @@ fun FaceVerificationScreen(
                     aiErrorMessage = null
                     verificationState = VerificationState.VERIFIED
                 } else {
+                    liveFaceBitmap = null
                     aiErrorMessage = comparison.summary
                     statusText = "AI Face Detection Failed"
                     matchProgress = 0f
                     verificationState = VerificationState.READY
                 }
             } else {
+                liveFaceBitmap = null
                 aiErrorMessage = "No camera image was captured. Try again."
                 verificationState = VerificationState.READY
             }
@@ -208,7 +224,7 @@ fun FaceVerificationScreen(
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = onNavigateBack) {
+                    IconButton(onClick = onNavigateBack, enabled = !isCompleting) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back",
@@ -511,7 +527,7 @@ fun FaceVerificationScreen(
                                         CircleShape
                                     )
                                     .background(Color(0xFF1E293B))
-                                    .clickable { triggerRealtimeCamera() },
+                                    .clickable(enabled = verificationState == VerificationState.READY && !isCompleting) { triggerRealtimeCamera() },
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (liveFaceBitmap != null) {
@@ -583,7 +599,7 @@ fun FaceVerificationScreen(
                     .height(280.dp)
                     .clip(RoundedCornerShape(20.dp))
                     .background(Color(0xFF111827))
-                    .clickable { triggerRealtimeCamera() },
+                    .clickable(enabled = verificationState == VerificationState.READY && !isCompleting) { triggerRealtimeCamera() },
                 contentAlignment = Alignment.Center
             ) {
                 // If user has a live face photo, show it inside the scanner box
