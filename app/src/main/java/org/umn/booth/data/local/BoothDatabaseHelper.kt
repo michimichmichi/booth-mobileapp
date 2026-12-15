@@ -17,7 +17,7 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
 
     companion object {
         private const val DATABASE_NAME = "booth_offline.db"
-        private const val DATABASE_VERSION = 10
+        private const val DATABASE_VERSION = 11
 
         const val TABLE_VENUES = "venues"
         const val TABLE_SESSIONS = "table_sessions"
@@ -108,6 +108,7 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
                 owner_id TEXT,
                 venue_id TEXT,
                 sync_status TEXT NOT NULL DEFAULT 'SYNCED',
+                sync_attempts INTEGER NOT NULL DEFAULT 0,
                 status TEXT NOT NULL DEFAULT 'ACTIVE',
                 created_at INTEGER NOT NULL
             )
@@ -151,6 +152,11 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
             runCatching { db.execSQL("ALTER TABLE $TABLE_SESSIONS ADD COLUMN is_sport INTEGER NOT NULL DEFAULT 0") }
             runCatching { db.execSQL("ALTER TABLE $TABLE_SESSIONS ADD COLUMN court_price INTEGER NOT NULL DEFAULT 0") }
             runCatching { db.execSQL("ALTER TABLE $TABLE_SESSIONS ADD COLUMN player_limit INTEGER NOT NULL DEFAULT 0") }
+        }
+        if (oldVersion < 11) {
+            runCatching { db.execSQL("ALTER TABLE $TABLE_RESERVATIONS ADD COLUMN sync_attempts INTEGER NOT NULL DEFAULT 0") }
+            runCatching { db.execSQL("ALTER TABLE $TABLE_VENUES ADD COLUMN latitude REAL NOT NULL DEFAULT -6.2558") }
+            runCatching { db.execSQL("ALTER TABLE $TABLE_VENUES ADD COLUMN longitude REAL NOT NULL DEFAULT 106.6293") }
         }
     }
 
@@ -828,7 +834,8 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
     fun getPendingReservations(): List<ReservationTicket> {
         val list = mutableListOf<ReservationTicket>()
         val db = readableDatabase
-        val cursor = db.rawQuery("SELECT * FROM $TABLE_RESERVATIONS WHERE sync_status = 'PENDING'", null)
+        // Stop retrying permanently failing uploads after the shared pending-operation limit.
+        val cursor = db.rawQuery("SELECT * FROM $TABLE_RESERVATIONS WHERE sync_status = 'PENDING' AND sync_attempts < 5", null)
         cursor.use { c ->
             while (c.moveToNext()) {
                 list.add(parseReservationRow(c))
@@ -843,5 +850,12 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
             put("sync_status", "SYNCED")
         }
         db.update(TABLE_RESERVATIONS, cv, "ticket_code = ?", arrayOf(ticketCode))
+    }
+
+    fun recordReservationSyncFailure(ticketCode: String) {
+        writableDatabase.execSQL(
+            "UPDATE $TABLE_RESERVATIONS SET sync_attempts = sync_attempts + 1 WHERE ticket_code = ?",
+            arrayOf(ticketCode)
+        )
     }
 }

@@ -513,6 +513,8 @@ class BoothRepository(context: Context) {
             val success = SupabaseClient.createReservation(item)
             if (success) {
                 dbHelper.markReservationSynced(item.ticketCode)
+            } else {
+                dbHelper.recordReservationSyncFailure(item.ticketCode)
             }
         }
     }
