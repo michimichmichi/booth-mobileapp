@@ -48,10 +48,21 @@ values
    '["Design", "Portfolio review"]',
    '[{"name":"Sinta","initials":"S","is_host":true,"seat_number":1},{"name":"Dani","initials":"D","is_host":false,"seat_number":2},{"name":"Leo","initials":"L","is_host":false,"seat_number":3}]'),
   ('kopi-nako-table-01', 'kopi-nako-serpong', 'Table 01', 'Main Hall', 'Coffee & Focus', 'Focus Circle', 'Kopi Host', 'Host', 'KH', 4, 1, '["Quiet work", "Wi-Fi"]', '[{"name":"Kopi Host","initials":"KH","is_host":true,"seat_number":1}]'),
-  ('monte-padel-table-01', 'monte-padel', 'Lounge 01', 'Court Lounge', 'Post-match Social', 'Sports Circle', 'Monte Host', 'Host', 'MH', 6, 2, '["Padel", "All welcome"]', '[{"name":"Monte Host","initials":"MH","is_host":true,"seat_number":1}]'),
+  ('monte-padel-table-01', 'monte-padel', 'Lounge 01', 'Court Lounge', 'Post-match Social', 'Sports Circle', 'Monte Host', 'Host', 'MH', 6, 2, '["Padel", "All welcome"]', '[{"name":"Monte Host","initials":"MH","is_host":true,"seat_number":1},{"name":"Dio","initials":"D","is_host":false,"seat_number":2}]'),
   ('brulab-table-01', 'brulab', 'Table 01', 'Coffee Lab', 'Brewing & Study', 'Community Circle', 'Bru Host', 'Host', 'BH', 4, 1, '["Coffee", "Study"]', '[{"name":"Bru Host","initials":"BH","is_host":true,"seat_number":1}]')
 on conflict (id) do update set
   filled_seats = excluded.filled_seats, members = excluded.members, tags = excluded.tags;
+
+update public.venues v
+set active_booths_count = (
+  select count(*) from public.table_sessions s
+  where s.venue_id = v.id
+    and coalesce(s.host_name, '') <> ''
+    and s.circle_type <> 'Booked'
+    and s.closed_at is null
+    and s.filled_seats < case when s.is_sport and s.player_limit > 0 then least(s.player_limit, s.total_seats) else s.total_seats end
+)
+where v.id like 'demo-%' or v.id in ('kopi-nako-serpong', 'monte-padel', 'brulab');
 
 insert into public.menu_items
   (id, venue_id, name, category, description, price, is_active)

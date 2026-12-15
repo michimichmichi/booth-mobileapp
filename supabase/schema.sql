@@ -146,7 +146,7 @@ declare
 begin
   if tg_op = 'DELETE' then target_venue := old.venue_id; else target_venue := new.venue_id; end if;
   update public.venues v
-  set active_booths_count = (select count(*) from public.table_sessions s where s.venue_id = target_venue and s.host_user_id is not null and s.circle_type <> 'Booked' and s.closed_at is null and s.filled_seats < case when s.is_sport and s.player_limit > 0 then least(s.player_limit, s.total_seats) else s.total_seats end)
+  set active_booths_count = (select count(*) from public.table_sessions s where s.venue_id = target_venue and coalesce(s.host_name, '') <> '' and s.circle_type <> 'Booked' and s.closed_at is null and s.filled_seats < case when s.is_sport and s.player_limit > 0 then least(s.player_limit, s.total_seats) else s.total_seats end)
   where v.id = target_venue;
   if tg_op = 'DELETE' then return old; end if;
   return new;
@@ -158,7 +158,7 @@ create trigger table_sessions_refresh_venue_count
   after insert or update or delete on public.table_sessions
   for each row execute procedure public.refresh_venue_space_count();
 update public.venues v
-set active_booths_count = (select count(*) from public.table_sessions s where s.venue_id = v.id and s.host_user_id is not null and s.circle_type <> 'Booked' and s.closed_at is null and s.filled_seats < case when s.is_sport and s.player_limit > 0 then least(s.player_limit, s.total_seats) else s.total_seats end);
+set active_booths_count = (select count(*) from public.table_sessions s where s.venue_id = v.id and coalesce(s.host_name, '') <> '' and s.circle_type <> 'Booked' and s.closed_at is null and s.filled_seats < case when s.is_sport and s.player_limit > 0 then least(s.player_limit, s.total_seats) else s.total_seats end);
 
 create table if not exists public.reservations (
   id text primary key,
