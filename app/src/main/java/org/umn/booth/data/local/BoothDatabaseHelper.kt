@@ -573,6 +573,9 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
             val memIdx = c.getColumnIndexOrThrow("members")
             val openedAtIdx = c.getColumnIndexOrThrow("opened_at")
             val closedAtIdx = c.getColumnIndexOrThrow("closed_at")
+            val sportIdx = c.getColumnIndexOrThrow("is_sport")
+            val courtPriceIdx = c.getColumnIndexOrThrow("court_price")
+            val playerLimitIdx = c.getColumnIndexOrThrow("player_limit")
 
             while (c.moveToNext()) {
                 val tags = c.getString(tagIdx).split("|||").filter { it.isNotEmpty() }
@@ -608,7 +611,10 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
                         visibility = c.getString(c.getColumnIndexOrThrow("visibility")),
                         description = c.getString(c.getColumnIndexOrThrow("description")),
                         openedAt = c.getString(openedAtIdx),
-                        closedAt = c.getString(closedAtIdx)
+                        closedAt = c.getString(closedAtIdx),
+                        isSport = c.getInt(sportIdx) != 0,
+                        courtPrice = c.getInt(courtPriceIdx),
+                        playerLimit = c.getInt(playerLimitIdx)
                     )
                 )
             }
