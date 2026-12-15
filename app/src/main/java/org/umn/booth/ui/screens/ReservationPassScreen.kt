@@ -593,5 +593,9 @@ fun ReservationPassScreen(
 @Composable
 private fun ReservationQRCode(value: String, modifier: Modifier = Modifier) {
     val bitmap = remember(value) { generateQrBitmap(value) }
-    Image(bitmap = bitmap.asImageBitmap(), contentDescription = "Reservation QR code", modifier = modifier)
+    if (bitmap != null) {
+        Image(bitmap = bitmap.asImageBitmap(), contentDescription = "Reservation QR code", modifier = modifier)
+    } else {
+        Text("QR unavailable", modifier = modifier, color = MaterialTheme.colorScheme.error)
+    }
 }
