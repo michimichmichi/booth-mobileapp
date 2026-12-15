@@ -271,15 +271,34 @@ class BoothRepository(context: Context) {
         dbHelper.getAllTableSessions()
     }
 
+    private fun pendingReservationTicketCodes(): Set<String> =
+        dbHelper.getPendingOperations()
+            .filter { it.type in setOf("RESERVATION_PAID", "RESERVATION_CHECKIN", "RESERVATION_FINISH") }
+            .mapNotNull { operation ->
+                runCatching { JSONObject(operation.payload).optString("ticket_code") }.getOrNull()
+            }
+            .filter { it.isNotBlank() }
+            .toSet()
+
     suspend fun getAllReservations(): List<ReservationTicket> = withContext(Dispatchers.IO) {
         if (isOnline()) syncPendingOperations()
-        SupabaseClient.getReservations()?.forEach { dbHelper.insertOrUpdateReservation(it, syncStatus = "SYNCED") }
+        val protectedTickets = pendingReservationTicketCodes()
+        SupabaseClient.getReservations()?.forEach {
+            if (it.ticketCode !in protectedTickets) {
+                dbHelper.insertOrUpdateReservation(it, syncStatus = "SYNCED")
+            }
+        }
         dbHelper.getAllReservations()
     }
 
     suspend fun getReservationsForVenue(venueNameKeyword: String): List<ReservationTicket> = withContext(Dispatchers.IO) {
         if (isOnline()) syncPendingOperations()
-        SupabaseClient.getReservations()?.forEach { dbHelper.insertOrUpdateReservation(it, syncStatus = "SYNCED") }
+        val protectedTickets = pendingReservationTicketCodes()
+        SupabaseClient.getReservations()?.forEach {
+            if (it.ticketCode !in protectedTickets) {
+                dbHelper.insertOrUpdateReservation(it, syncStatus = "SYNCED")
+            }
+        }
         dbHelper.getReservationsForVenue(venueNameKeyword)
     }
 
@@ -424,7 +443,16 @@ class BoothRepository(context: Context) {
 
     suspend fun markReservationPaid(ticketCode: String, amount: Int, itemsSummary: String): Boolean = withContext(Dispatchers.IO) {
         dbHelper.markReservationPaid(ticketCode, amount, itemsSummary)
-        SupabaseClient.markReservationPaid(ticketCode, amount, itemsSummary)
+        val synced = isOnline() && SupabaseClient.markReservationPaid(ticketCode, amount, itemsSummary)
+        if (!synced) {
+            val payload = JSONObject().apply {
+                put("ticket_code", ticketCode)
+                put("amount", amount)
+                put("items_summary", itemsSummary)
+            }
+            dbHelper.enqueueOperation("reservation-paid-$ticketCode", "RESERVATION_PAID", payload.toString())
+        }
+        true
     }
 
     suspend fun syncPendingReservations() = withContext(Dispatchers.IO) {
@@ -561,6 +589,11 @@ class BoothRepository(context: Context) {
                 )
                 "RESERVATION_CHECKIN" -> SupabaseClient.checkInReservation(payload.getString("ticket_code"))
                 "RESERVATION_FINISH" -> SupabaseClient.finishReservation(payload.getString("ticket_code"))
+                "RESERVATION_PAID" -> SupabaseClient.markReservationPaid(
+                    payload.getString("ticket_code"),
+                    payload.optInt("amount"),
+                    payload.optString("items_summary")
+                )
                 "TABLE_BOOK_SEAT" -> SupabaseClient.bookTableSession(
                     payload.getString("session_id"),
                     payload.getInt("seat_number"),

@@ -32,7 +32,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +61,7 @@ fun PaymentScreen(
     val context = LocalContext.current
     val repository = remember { BoothRepository(context) }
     val scope = rememberCoroutineScope()
+    var paymentError by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
 
     Scaffold(
         topBar = {
@@ -81,10 +85,14 @@ fun PaymentScreen(
                 Button(
                     onClick = {
                         scope.launch {
-                            repository.getActiveReservation()?.let { ticket ->
+                            val ticket = repository.getActiveReservation()
+                            if (ticket == null) {
+                                paymentError = "No active reservation was found for this payment."
+                            } else {
+                                paymentError = null
                                 repository.markReservationPaid(ticket.ticketCode, amount, itemsSummary)
+                                onPaymentSuccess()
                             }
-                            onPaymentSuccess()
                         }
                     },
                     modifier = Modifier.fillMaxWidth().padding(16.dp).height(52.dp),
@@ -135,6 +143,9 @@ fun PaymentScreen(
 
             Text("Table $tableId", fontWeight = FontWeight.Bold, fontSize = 14.sp)
             Text(itemsSummary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+            paymentError?.let { error ->
+                Text(error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+            }
             Text("This demo confirms payment locally and creates a unique venue check-in pass.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
         }
     }
