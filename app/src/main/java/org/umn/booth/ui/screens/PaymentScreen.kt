@@ -32,6 +32,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import java.util.UUID
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
+import org.umn.booth.data.model.mergeReservationSummary
 import org.umn.booth.data.repository.BoothRepository
 
 @Composable
@@ -61,7 +63,17 @@ fun PaymentScreen(
     val context = LocalContext.current
     val repository = remember { BoothRepository(context) }
     val scope = rememberCoroutineScope()
-    var paymentError by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    var paymentError by remember { mutableStateOf<String?>(null) }
+    var activeTicket by remember { mutableStateOf<org.umn.booth.data.model.ReservationTicket?>(null) }
+
+    LaunchedEffect(tableId) {
+        activeTicket = repository.getActiveReservation()
+    }
+
+    val displayTotal = (activeTicket?.totalAmount ?: 0) + amount
+    val displaySummary = activeTicket?.let {
+        mergeReservationSummary(it.itemsSummary, amount, itemsSummary)
+    } ?: itemsSummary
 
     Scaffold(
         topBar = {
@@ -85,12 +97,14 @@ fun PaymentScreen(
                 Button(
                     onClick = {
                         scope.launch {
-                            val ticket = repository.getActiveReservation()
+                            val ticket = activeTicket ?: repository.getActiveReservation()
                             if (ticket == null) {
                                 paymentError = "No active reservation was found for this payment."
                             } else {
                                 paymentError = null
-                                repository.markReservationPaid(ticket.ticketCode, amount, itemsSummary)
+                                val finalTotal = ticket.totalAmount + amount
+                                val finalSummary = mergeReservationSummary(ticket.itemsSummary, amount, itemsSummary)
+                                repository.markReservationPaid(ticket.ticketCode, finalTotal, finalSummary)
                                 onPaymentSuccess()
                             }
                         }
@@ -132,7 +146,7 @@ fun PaymentScreen(
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(18.dp)) {
                     Text("AMOUNT", fontSize = 11.sp, color = Color(0xFF64748B), fontWeight = FontWeight.Bold)
-                    Text("Rp ${String.format("%,d", amount).replace(',', '.')}", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF0F172A))
+                    Text("Rp ${String.format("%,d", displayTotal).replace(',', '.')}", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF0F172A))
                     Spacer(Modifier.height(14.dp))
                     PaymentQrCode(paymentReference, Modifier.size(220.dp))
                     Spacer(Modifier.height(12.dp))
@@ -142,7 +156,7 @@ fun PaymentScreen(
             }
 
             Text("Table $tableId", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            Text(itemsSummary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+            Text(displaySummary, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
             paymentError?.let { error ->
                 Text(error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
             }

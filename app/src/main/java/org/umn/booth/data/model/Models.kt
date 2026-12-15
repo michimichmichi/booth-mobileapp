@@ -79,6 +79,21 @@ fun parseOperatingHours(value: String): Pair<String, String> {
 
 fun formatOperatingHours(open: String, close: String): String = "$open - $close"
 
+fun mergeReservationSummary(existingSummary: String, orderAmount: Int, orderSummary: String): String {
+    val cleanOrder = orderSummary.trim()
+    val hasOrder = orderAmount > 0 && cleanOrder.isNotBlank() && !cleanOrder.equals("No pre-order", ignoreCase = true)
+    if (!hasOrder) return existingSummary
+    val marker = " · Court share "
+    val markerIndex = existingSummary.indexOf(marker)
+    val existingBase = if (markerIndex >= 0) existingSummary.substring(0, markerIndex) else existingSummary
+    val courtSuffix = if (markerIndex >= 0) existingSummary.substring(markerIndex) else ""
+    val base = when {
+        existingBase.isBlank() || existingBase.equals("Seat booking (no pre-order)", ignoreCase = true) -> cleanOrder
+        else -> "$existingBase · $cleanOrder"
+    }
+    return (base + courtSuffix).trim()
+}
+
 fun Venue.withoutPlaceholderFields(): Venue = copy(
     category = cleanVenueCategory(category),
     address = cleanVenueAddress(address),
