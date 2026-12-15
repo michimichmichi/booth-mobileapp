@@ -91,6 +91,7 @@ fun BoothNavGraph(
     var pendingSignupPhoto by remember { mutableStateOf<Bitmap?>(null) }
     var isCompletingRegistration by remember { mutableStateOf(false) }
     var completionError by remember { mutableStateOf<String?>(null) }
+    var splashHandled by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val repository = remember { BoothRepository(context) }
 
@@ -136,6 +137,8 @@ fun BoothNavGraph(
         composable(Screen.Splash.route) {
             SplashScreen(
                 onTimeout = {
+                    if (splashHandled) return@SplashScreen
+                    splashHandled = true
                     scope.launch {
                         val nextRoute = if (SupabaseClient.isAuthenticated()) {
                             val avatar = SupabaseClient.getCurrentProfileAvatarUrl()
