@@ -615,7 +615,7 @@ private fun VenueCard(
 ) {
     val context = LocalContext.current
     var isSaved by remember(venue.id) {
-        mutableStateOf(context.getSharedPreferences("booth_saved_venues", 0).getBoolean(venue.id, false))
+        mutableStateOf(org.umn.booth.data.local.savedVenuesPrefs(context).getBoolean(venue.id, false))
     }
     Card(
         modifier = Modifier
@@ -676,7 +676,7 @@ private fun VenueCard(
                         .clickable {
                             val next = !isSaved
                             isSaved = next
-                            context.getSharedPreferences("booth_saved_venues", 0)
+                            org.umn.booth.data.local.savedVenuesPrefs(context)
                                 .edit().putBoolean(venue.id, next).apply()
                         },
                     contentAlignment = Alignment.Center

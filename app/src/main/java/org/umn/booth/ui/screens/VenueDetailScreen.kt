@@ -94,7 +94,7 @@ fun VenueDetailScreen(
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
     var isSaved by remember(venueId) {
-        mutableStateOf(context.getSharedPreferences("booth_saved_venues", 0).getBoolean(venueId, false))
+        mutableStateOf(org.umn.booth.data.local.savedVenuesPrefs(context).getBoolean(venueId, false))
     }
     val venue = uiState.venue
     if (venue == null) {
@@ -269,7 +269,7 @@ fun VenueDetailScreen(
                                 .clickable {
                                     val next = !isSaved
                                     isSaved = next
-                                    context.getSharedPreferences("booth_saved_venues", 0)
+                                    org.umn.booth.data.local.savedVenuesPrefs(context)
                                         .edit()
                                         .putBoolean(venueId, next)
                                         .apply()

@@ -116,7 +116,7 @@ fun ProfileScreen(
     LaunchedEffect(userEmail) {
         if (SupabaseClient.isAuthenticated()) {
             val venues = repository.getVenues()
-            val savedIds = context.getSharedPreferences("booth_saved_venues", 0).all
+            val savedIds = org.umn.booth.data.local.savedVenuesPrefs(context).all
                 .filterValues { it == true }.keys
             savedVenues = venues.filter { it.id in savedIds }
             val userId = SupabaseClient.currentUserId()
