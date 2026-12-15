@@ -83,6 +83,7 @@ object SupabaseClient {
             val response = httpClient.get("$supabaseUrl/rest/v1/profiles?id=eq.$userId&select=full_name,email&limit=1") {
                 header("apikey", supabaseAnonKey); header("Authorization", "Bearer ${bearerToken()}")
             }
+            if (response.status.value !in 200..299) return null
             val rows = JSONArray(response.bodyAsText())
             if (rows.length() == 0) null else {
                 val row = rows.getJSONObject(0)
@@ -146,6 +147,7 @@ object SupabaseClient {
             val response = httpClient.get("$supabaseUrl/rest/v1/profiles?id=eq.$userId&select=avatar_url&limit=1") {
                 header("apikey", supabaseAnonKey); header("Authorization", "Bearer ${bearerToken()}")
             }
+            if (response.status.value !in 200..299) return null
             val rows = JSONArray(response.bodyAsText())
             if (rows.length() == 0) null else nullableString(rows.getJSONObject(0), "avatar_url")
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { null }
@@ -158,6 +160,7 @@ object SupabaseClient {
             val response = httpClient.get("$supabaseUrl/rest/v1/profiles?id=eq.$userId&select=face_verified&limit=1") {
                 header("apikey", supabaseAnonKey); header("Authorization", "Bearer ${bearerToken()}")
             }
+            if (response.status.value !in 200..299) return null
             val rows = JSONArray(response.bodyAsText())
             if (rows.length() == 0) null else rows.getJSONObject(0).optBoolean("face_verified", false)
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { null }
@@ -259,6 +262,7 @@ object SupabaseClient {
             val response = httpClient.get("$supabaseUrl/rest/v1/merchant_accounts?user_id=eq.$userId&select=venue_id&limit=1") {
                 header("apikey", supabaseAnonKey); header("Authorization", "Bearer ${bearerToken()}")
             }
+            if (response.status.value !in 200..299) return null
             val rows = JSONArray(response.bodyAsText())
             if (rows.length() == 0) null else nullableString(rows.getJSONObject(0), "venue_id")
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { null }
@@ -273,6 +277,7 @@ object SupabaseClient {
                 header("apikey", supabaseAnonKey)
                 header("Authorization", "Bearer ${bearerToken()}")
             }
+            if (response.status.value !in 200..299) return null
             val body = response.bodyAsText()
             val jsonArray = JSONArray(body)
             val list = mutableListOf<SupabaseVenueDto>()
@@ -477,6 +482,7 @@ object SupabaseClient {
                 header("apikey", supabaseAnonKey)
                 header("Authorization", "Bearer ${bearerToken()}")
             }
+            if (response.status.value !in 200..299) return null
             val rows = JSONArray(response.bodyAsText())
             buildList {
                 for (index in 0 until rows.length()) {
@@ -546,6 +552,7 @@ object SupabaseClient {
                 header("apikey", supabaseAnonKey)
                 header("Authorization", "Bearer ${bearerToken()}")
             }
+            if (response.status.value !in 200..299) return null
             val rows = JSONArray(response.bodyAsText())
             buildList {
                 for (index in 0 until rows.length()) {
@@ -574,6 +581,7 @@ object SupabaseClient {
                 header("apikey", supabaseAnonKey)
                 header("Authorization", "Bearer ${bearerToken()}")
             }
+            if (response.status.value !in 200..299) return null
             val rows = JSONArray(response.bodyAsText())
             if (rows.length() == 0) return null
             communityFromJson(rows.getJSONObject(0))
@@ -603,6 +611,7 @@ object SupabaseClient {
             val response = httpClient.get("$supabaseUrl/rest/v1/community_members?user_id=eq.$userId&select=community_id") {
                 header("apikey", supabaseAnonKey); header("Authorization", "Bearer ${bearerToken()}")
             }
+            if (response.status.value !in 200..299) return emptyList()
             val rows = JSONArray(response.bodyAsText())
             (0 until rows.length()).map { rows.getJSONObject(it).optString("community_id") }.filter { it.isNotBlank() }
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { emptyList() }
@@ -614,6 +623,7 @@ object SupabaseClient {
             val response = httpClient.get("$supabaseUrl/rest/v1/communities?id=eq.$id&select=*&limit=1") {
                 header("apikey", supabaseAnonKey); header("Authorization", "Bearer ${bearerToken()}")
             }
+            if (response.status.value !in 200..299) return null
             val rows = JSONArray(response.bodyAsText())
             if (rows.length() == 0) null else communityFromJson(rows.getJSONObject(0))
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { null }
@@ -663,7 +673,7 @@ object SupabaseClient {
                 header("apikey", supabaseAnonKey)
                 header("Authorization", "Bearer ${bearerToken()}")
             }
-            JSONArray(response.bodyAsText()).length() > 0
+            response.status.value in 200..299 && JSONArray(response.bodyAsText()).length() > 0
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) {
             false
         }
@@ -676,6 +686,7 @@ object SupabaseClient {
             val lookup = httpClient.get("$supabaseUrl/rest/v1/friend_invites?code=eq.${Uri.encode(code.trim())}&status=eq.PENDING&select=inviter_key&limit=1") {
                 header("apikey", supabaseAnonKey); header("Authorization", "Bearer ${bearerToken()}")
             }
+            if (lookup.status.value !in 200..299) return false
             val rows = JSONArray(lookup.bodyAsText())
             if (rows.length() == 0) return false
             val inviter = rows.getJSONObject(0).optString("inviter_key")
@@ -706,6 +717,7 @@ object SupabaseClient {
                 header("apikey", supabaseAnonKey)
                 header("Authorization", "Bearer ${bearerToken()}")
             }
+            if (response.status.value !in 200..299) return emptyList()
             val rows = JSONArray(response.bodyAsText())
             buildList {
                 for (index in 0 until rows.length()) {
@@ -725,6 +737,7 @@ object SupabaseClient {
             val response = httpClient.get("$supabaseUrl/rest/v1/profiles?id=in.($filter)&select=id,full_name,email") {
                 header("apikey", supabaseAnonKey); header("Authorization", "Bearer ${bearerToken()}")
             }
+            if (response.status.value !in 200..299) return emptyMap()
             val rows = JSONArray(response.bodyAsText())
             buildMap {
                 for (index in 0 until rows.length()) {
@@ -801,6 +814,7 @@ object SupabaseClient {
                 header("apikey", supabaseAnonKey)
                 header("Authorization", "Bearer ${bearerToken()}")
             }
+            if (response.status.value !in 200..299) return null
             val rows = JSONArray(response.bodyAsText())
             buildList {
                 for (index in 0 until rows.length()) {
