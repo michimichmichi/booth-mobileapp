@@ -17,6 +17,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import org.umn.booth.ui.screens.CommunityScreen
 import org.umn.booth.ui.screens.CustomerLoginScreen
@@ -94,6 +95,7 @@ fun BoothNavGraph(
     var splashHandled by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val repository = remember { BoothRepository(context) }
+    val sessionRefresh = remember { CompletableDeferred<Boolean>() }
 
     fun clearPendingSignup() {
         pendingSignupName = ""
@@ -128,7 +130,7 @@ fun BoothNavGraph(
     }
 
     LaunchedEffect(Unit) {
-        SupabaseClient.refreshSession()
+        sessionRefresh.complete(SupabaseClient.refreshSession())
         repository.syncPendingChanges()
         SupabaseClient.getCurrentProfile()?.let { profile ->
             if (profile.first.isNotBlank()) {
@@ -155,6 +157,7 @@ fun BoothNavGraph(
                     if (splashHandled) return@SplashScreen
                     splashHandled = true
                     scope.launch {
+                        sessionRefresh.await()
                         val nextRoute = if (SupabaseClient.isAuthenticated()) {
                             val avatar = SupabaseClient.getCurrentProfileAvatarUrl()
                             val merchantVenue = SupabaseClient.getLinkedMerchantVenue()

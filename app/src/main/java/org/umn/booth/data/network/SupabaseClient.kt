@@ -159,8 +159,12 @@ object SupabaseClient {
                 header("apikey", supabaseAnonKey); contentType(ContentType.Application.Json)
                 setBody(JSONObject().put("refresh_token", refreshToken).toString())
             }
-            if (response.status.value !in 200..299) { signOut(); return@withLock false }
+            if (response.status.value !in 200..299) {
+                if (authPrefs?.getString("refresh_token", null) == refreshToken) signOut()
+                return@withLock false
+            }
             val json = JSONObject(response.bodyAsText())
+            if (authPrefs?.getString("refresh_token", null) != refreshToken) return@withLock false
             authPrefs?.edit()?.apply { putString("access_token", json.optString("access_token")); putString("refresh_token", json.optString("refresh_token", refreshToken)); apply() }
             true
         } catch (_: Exception) { false }
