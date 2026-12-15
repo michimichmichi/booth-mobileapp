@@ -199,7 +199,7 @@ object SupabaseClient {
                 contentType(ContentType.Application.Json)
                 setBody("{}")
             }
-            if (response.status.value !in 200..299) null else response.bodyAsText().trim().trim('"').takeIf { it.isNotBlank() }
+            if (response.status.value !in 200..299) null else response.bodyAsText().trim().trim('"').takeIf { it.isNotBlank() && it != "null" }
         } catch (_: Exception) { null }
     }
 
@@ -210,7 +210,7 @@ object SupabaseClient {
                 header("apikey", supabaseAnonKey); header("Authorization", "Bearer ${bearerToken()}")
                 contentType(ContentType.Application.Json); setBody(JSONObject().put("venue_name", name.trim()).toString())
             }
-            if (response.status.value !in 200..299) null else response.bodyAsText().trim().trim('"').takeIf { it.isNotBlank() }
+            if (response.status.value !in 200..299) null else response.bodyAsText().trim().trim('"').takeIf { it.isNotBlank() && it != "null" }
         } catch (_: Exception) { null }
     }
 
