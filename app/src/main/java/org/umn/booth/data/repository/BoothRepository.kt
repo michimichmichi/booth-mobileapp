@@ -167,6 +167,8 @@ class BoothRepository(context: Context) {
 
     suspend fun getVenues(): List<Venue> = withContext(Dispatchers.IO) {
         if (isOnline()) {
+            syncPendingOperations()
+            syncPendingReservations()
             val remoteSessions = SupabaseClient.getTableSessions().orEmpty()
             val remoteDtos = SupabaseClient.getVenues()
             if (!remoteDtos.isNullOrEmpty()) {
@@ -206,8 +208,6 @@ class BoothRepository(context: Context) {
                 }.forEach(dbHelper::upsertVenue)
             }
             remoteSessions.forEach(dbHelper::addTableSession)
-            syncPendingOperations()
-            syncPendingReservations()
         }
         val cachedSessions = dbHelper.getAllTableSessions()
         dbHelper.getAllVenues().map { venue ->
@@ -255,6 +255,7 @@ class BoothRepository(context: Context) {
 
     suspend fun getTableSessionsForVenue(venueId: String): List<TableSession> = withContext(Dispatchers.IO) {
         if (isOnline()) {
+            syncPendingOperations()
             SupabaseClient.getTableSessions()
                 ?.filter { it.venueId == venueId }
                 ?.forEach(dbHelper::addTableSession)
@@ -375,11 +376,22 @@ class BoothRepository(context: Context) {
     }
 
     suspend fun bookSeat(sessionId: String, seatNumber: Int, guestName: String, guestInitials: String, hostUserId: String? = null): TableSession? = withContext(Dispatchers.IO) {
-        if (isOnline()) {
+        val offline = !isOnline()
+        if (!offline) {
             val remoteBooked = SupabaseClient.bookTableSession(sessionId, seatNumber, guestName, guestInitials)
             if (!remoteBooked) return@withContext null
         }
-        dbHelper.bookSeat(sessionId, seatNumber, guestName, guestInitials, hostUserId)
+        val updated = dbHelper.bookSeat(sessionId, seatNumber, guestName, guestInitials, hostUserId) ?: return@withContext null
+        if (offline) {
+            val payload = JSONObject().apply {
+                put("session_id", sessionId)
+                put("seat_number", seatNumber)
+                put("guest_name", guestName)
+                put("guest_initials", guestInitials)
+            }
+            dbHelper.enqueueOperation("table-seat-$sessionId-$seatNumber", "TABLE_BOOK_SEAT", payload.toString())
+        }
+        updated
     }
 
     suspend fun submitReservation(ticket: ReservationTicket): Boolean = withContext(Dispatchers.IO) {
@@ -549,6 +561,12 @@ class BoothRepository(context: Context) {
                 )
                 "RESERVATION_CHECKIN" -> SupabaseClient.checkInReservation(payload.getString("ticket_code"))
                 "RESERVATION_FINISH" -> SupabaseClient.finishReservation(payload.getString("ticket_code"))
+                "TABLE_BOOK_SEAT" -> SupabaseClient.bookTableSession(
+                    payload.getString("session_id"),
+                    payload.getInt("seat_number"),
+                    payload.getString("guest_name"),
+                    payload.getString("guest_initials")
+                )
                 "TABLE_STATUS" -> SupabaseClient.updateTableStatus(
                     payload.getString("id"), payload.getString("status"), payload.optString("title").takeIf { it.isNotBlank() }
                 )
