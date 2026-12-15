@@ -37,12 +37,9 @@ android {
 
     val supabaseUrl = providers.gradleProperty("SUPABASE_URL").orElse("").get()
     val supabaseAnonKey = providers.gradleProperty("SUPABASE_ANON_KEY").orElse("").get()
-    val mapsApiKey = providers.gradleProperty("MAPS_API_KEY").orElse("").get()
     defaultConfig {
         buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"$supabaseAnonKey\"")
-        buildConfigField("String", "MAPS_API_KEY", "\"$mapsApiKey\"")
-        manifestPlaceholders["MAPS_API_KEY"] = mapsApiKey
     }
 }
 
@@ -65,7 +62,7 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     implementation("com.google.zxing:core:3.5.3")
-    implementation("com.google.maps.android:maps-compose:6.4.1")
+    implementation("org.osmdroid:osmdroid-android:6.1.20")
 
     // Ktor Client & Kotlinx Serialization (Networking & REST API)
     implementation("io.ktor:ktor-client-android:2.3.12")
@@ -74,6 +71,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
 
     testImplementation(libs.junit)
+    testImplementation("org.json:json:20240303")
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)

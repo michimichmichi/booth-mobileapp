@@ -1,6 +1,7 @@
 package org.umn.booth.ui.screens
 
 import android.Manifest
+import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -24,8 +25,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BookmarkBorder
@@ -43,6 +46,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -51,12 +55,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -74,9 +80,14 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import org.umn.booth.data.location.LocationHelper
+import org.umn.booth.data.location.PhotonPlace
 import org.umn.booth.data.model.Venue
 import org.umn.booth.ui.components.BoothLogo
 import org.umn.booth.ui.components.InitialsAvatar
+import org.umn.booth.ui.components.OsmMapView
+import org.umn.booth.viewmodel.ExploreUiState
 import org.umn.booth.ui.theme.BoothPrimary
 import org.umn.booth.ui.theme.BoothSuccess
 
@@ -95,33 +106,74 @@ fun ExploreScreen(
     var inviteCodeInput by remember { mutableStateOf("") }
     var selectedBottomNav by remember { mutableStateOf(0) }
     val context = androidx.compose.ui.platform.LocalContext.current
+    var showLocationPicker by remember { mutableStateOf(false) }
+    var pendingUseCurrentLocation by remember { mutableStateOf(false) }
 
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
         val isGranted = permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
                 permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true
-        if (isGranted) {
-            viewModel.detectLocation()
+        if (isGranted && (pendingUseCurrentLocation || !viewModel.uiState.value.userLocation.isManual)) {
+            viewModel.useCurrentLocation()
+        } else if (pendingUseCurrentLocation) {
+            Toast.makeText(context, "Location permission is required to use your current location.", Toast.LENGTH_SHORT).show()
         }
+        pendingUseCurrentLocation = false
     }
 
     androidx.compose.runtime.LaunchedEffect(Unit) {
         viewModel.startLocationUpdates()
-        if (!org.umn.booth.data.location.LocationHelper.hasLocationPermission(context)) {
+        if (!LocationHelper.hasLocationPermission(context) && !viewModel.uiState.value.userLocation.isManual) {
             locationPermissionLauncher.launch(
                 arrayOf(
                     Manifest.permission.ACCESS_FINE_LOCATION,
                     Manifest.permission.ACCESS_COARSE_LOCATION
                 )
             )
-        } else {
-            viewModel.detectLocation()
         }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { viewModel.stopLocationUpdates() }
     }
 
     val categories = uiState.availableCategories
     val filteredVenues = uiState.filteredVenues
+
+    if (showLocationPicker) {
+        LocationPickerDialog(
+            uiState = uiState,
+            onQueryChange = { viewModel.searchLocations(it) },
+            onDismiss = {
+                showLocationPicker = false
+                viewModel.clearLocationSearch()
+            },
+            onSelectPlace = { place ->
+                viewModel.selectLocation(place)
+                showLocationPicker = false
+            },
+            onPickOnMap = { lat, lng ->
+                viewModel.selectMapPoint(lat, lng)
+                showLocationPicker = false
+            },
+            onUseCurrentLocation = {
+                viewModel.clearLocationSearch()
+                if (!LocationHelper.hasLocationPermission(context)) {
+                    pendingUseCurrentLocation = true
+                    locationPermissionLauncher.launch(
+                        arrayOf(
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION
+                        )
+                    )
+                } else {
+                    viewModel.useCurrentLocation()
+                }
+                showLocationPicker = false
+            }
+        )
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -253,18 +305,7 @@ fun ExploreScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable {
-                            if (!org.umn.booth.data.location.LocationHelper.hasLocationPermission(context)) {
-                                locationPermissionLauncher.launch(
-                                    arrayOf(
-                                        Manifest.permission.ACCESS_FINE_LOCATION,
-                                        Manifest.permission.ACCESS_COARSE_LOCATION
-                                    )
-                                )
-                            } else {
-                                viewModel.detectLocation()
-                            }
-                        },
+                        .clickable { showLocationPicker = true },
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -298,12 +339,16 @@ fun ExploreScreen(
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
-                                Icon(
-                                    imageVector = Icons.Default.KeyboardArrowDown,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                if (uiState.isGpsDetecting) {
+                                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.KeyboardArrowDown,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -439,6 +484,125 @@ fun ExploreScreen(
                     venue = venue,
                     onBookClick = { onVenueClick(venue.id) }
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocationPickerDialog(
+    uiState: ExploreUiState,
+    onQueryChange: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onSelectPlace: (PhotonPlace) -> Unit,
+    onPickOnMap: (Double, Double) -> Unit,
+    onUseCurrentLocation: () -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Change location",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "Search an address, pick a point on the map, or use your current location.",
+                    fontSize = 11.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = {
+                        query = it
+                        onQueryChange(it)
+                    },
+                    placeholder = { Text("Search address or place", fontSize = 13.sp, color = Color(0xFF94A3B8)) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = null,
+                            tint = Color(0xFF94A3B8),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    singleLine = true
+                )
+                if (uiState.isSearchingLocation) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Searching...", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                } else if (query.trim().length >= 3 && uiState.locationSuggestions.isEmpty()) {
+                    Text(
+                        text = "No suggestions. Try a fuller address or tap the map.",
+                        fontSize = 11.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (uiState.locationSuggestions.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        uiState.locationSuggestions.forEach { place ->
+                            Surface(
+                                modifier = Modifier.fillMaxWidth().clickable { onSelectPlace(place) },
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer
+                            ) {
+                                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                    Text(
+                                        text = place.label,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    if (place.address.isNotBlank() && place.address != place.label) {
+                                        Text(
+                                            text = place.address,
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                OsmMapView(
+                    latitude = uiState.userLocation.latitude,
+                    longitude = uiState.userLocation.longitude,
+                    title = uiState.userLocation.addressName,
+                    onTap = onPickOnMap,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(150.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                )
+                Text(
+                    text = "Tap the map to select that point.",
+                    fontSize = 10.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(
+                    onClick = onUseCurrentLocation,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Use current location")
+                }
             }
         }
     }
@@ -585,7 +749,10 @@ private fun VenueCard(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "${venue.distanceKm} km away • ${venue.address}",
+                        text = listOfNotNull(
+                            "${LocationHelper.formatDistanceKm(venue.distanceKm)} away",
+                            venue.address.takeIf { it.isNotBlank() }
+                        ).joinToString(" • "),
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant

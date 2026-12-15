@@ -80,7 +80,6 @@ import kotlinx.coroutines.delay
 import org.umn.booth.ui.components.InitialsAvatar
 import org.umn.booth.ui.theme.BoothPrimary
 import org.umn.booth.ui.theme.BoothSuccess
-import org.umn.booth.data.network.SupabaseClient
 
 enum class VerificationState {
     READY,
@@ -92,6 +91,8 @@ enum class VerificationState {
 fun FaceVerificationScreen(
     profileBitmap: Bitmap? = null,
     userInitials: String = "AR",
+    isCompleting: Boolean = false,
+    completionError: String? = null,
     onNavigateBack: () -> Unit,
     onVerificationSuccess: () -> Unit
 ) {
@@ -166,7 +167,6 @@ fun FaceVerificationScreen(
                     matchProgress = 1.0f
                     statusText = "Face match complete: ${comparison.matchPercentage}%"
                     aiErrorMessage = null
-                    SupabaseClient.markFaceVerified()
                     verificationState = VerificationState.VERIFIED
                 } else {
                     aiErrorMessage = comparison.summary
@@ -246,8 +246,17 @@ fun FaceVerificationScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     if (verificationState == VerificationState.VERIFIED) {
+                        completionError?.let { error ->
+                            Text(
+                                text = error,
+                                color = MaterialTheme.colorScheme.error,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(bottom = 8.dp)
+                            )
+                        }
                         Button(
                             onClick = onVerificationSuccess,
+                            enabled = !isCompleting,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(52.dp),
@@ -257,19 +266,33 @@ fun FaceVerificationScreen(
                                 contentColor = MaterialTheme.colorScheme.onPrimary
                             )
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.CheckCircle,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Complete Registration →",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimary
-                            )
+                            if (isCompleting) {
+                                CircularProgressIndicator(
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = "Saving account...",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Complete Registration →",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                            }
                         }
                     } else if (verificationState == VerificationState.MATCHING) {
                         Button(

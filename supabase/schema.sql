@@ -378,7 +378,7 @@ begin
   if auth.uid() is null then raise exception 'authentication required'; end if;
   new_id := regexp_replace(lower(trim(venue_name)), '[^a-z0-9]+', '-', 'g') || '-' || left(replace(auth.uid()::text, '-', ''), 8);
   insert into public.venues (id, name, category, address, operating_hours, price_range, amenities, is_verified_partner)
-  values (new_id, trim(venue_name), 'Merchant venue', 'Add your address', 'Open · 08:00 - 22:00', 'Set your price range', '[]'::jsonb, false)
+  values (new_id, trim(venue_name), '', '', '', '', '[]'::jsonb, false)
   on conflict (id) do nothing;
   insert into public.merchant_accounts (user_id, venue_id, role)
   values (auth.uid(), new_id, 'manager')

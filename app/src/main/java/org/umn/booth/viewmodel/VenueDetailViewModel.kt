@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.umn.booth.data.location.LocationHelper
 import org.umn.booth.data.model.TableSession
 import org.umn.booth.data.model.Venue
 import org.umn.booth.data.repository.BoothRepository
@@ -27,8 +28,22 @@ class VenueDetailViewModel(application: Application) : AndroidViewModel(applicat
     fun loadVenue(venueId: String) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
-            val venue = repository.getVenueById(venueId)
+            val loadedVenue = repository.getVenueById(venueId)
                 ?: repository.getVenues().firstOrNull { it.id == venueId }
+            val selectedLocation = LocationHelper.getSavedLocation(getApplication())
+                ?: LocationHelper.defaultLocation()
+            val venue = loadedVenue?.let { current ->
+                if (LocationHelper.isValidCoordinatePair(current.latitude, current.longitude)) {
+                    current.copy(
+                        distanceKm = LocationHelper.calculateDistanceKm(
+                            selectedLocation.latitude,
+                            selectedLocation.longitude,
+                            current.latitude,
+                            current.longitude
+                        )
+                    )
+                } else current
+            }
             val tables = repository.getTableSessionsForVenue(venue?.id ?: venueId)
             val hostedTables = tables.filter {
                 it.hostName.isNotBlank() && it.filledSeats > 0 &&

@@ -85,29 +85,31 @@ import coil.compose.AsyncImage
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.google.android.gms.maps.model.CameraPosition
-import com.google.android.gms.maps.model.LatLng
-import com.google.maps.android.compose.GoogleMap
-import com.google.maps.android.compose.MapProperties
-import com.google.maps.android.compose.MapUiSettings
-import com.google.maps.android.compose.Marker
-import com.google.maps.android.compose.MarkerState
-import com.google.maps.android.compose.rememberCameraPositionState
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.umn.booth.data.model.ReservationTicket
 import org.umn.booth.data.model.MenuItem
 import org.umn.booth.data.model.TableSession
-import org.umn.booth.data.location.GoogleMapsGeocoder
+import org.umn.booth.data.model.formatOperatingHours
+import org.umn.booth.data.model.normalizeTime
+import org.umn.booth.data.model.parseOperatingHours
+import org.umn.booth.data.location.LocationHelper
+import org.umn.booth.data.location.PhotonGeocoder
+import org.umn.booth.data.location.PhotonPlace
 import org.umn.booth.data.repository.BoothRepository
 import org.umn.booth.ui.components.InitialsAvatar
+import org.umn.booth.ui.components.OsmMapView
 import org.umn.booth.ui.theme.BoothPrimary
 import org.umn.booth.ui.theme.BoothSuccess
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import java.util.Locale
 import java.util.UUID
 
 private val MERCHANT_PLACE_CATEGORIES = listOf("Cafe", "Restaurant", "Badminton", "Padel", "Tennis")
 private val MENU_CATEGORIES = listOf("Food", "Drinks", "Dessert", "Bakery", "Equipment", "Other")
+private val VENUE_PRICE_BUCKETS = listOf("Rp 0 - 50k", "Rp 50k - 100k", "Rp 100k - 200k", "Rp 200k+")
 
 @Composable
 fun MerchantDashboardScreen(
@@ -734,8 +736,8 @@ fun MerchantDashboardScreen(
 
     if (showTableEditor) {
         var tableName by remember(showTableEditor) { mutableStateOf("") }
-        var location by remember(showTableEditor) { mutableStateOf("Main floor") }
-        var capacity by remember(showTableEditor) { mutableStateOf("4") }
+        var location by remember(showTableEditor) { mutableStateOf("") }
+        var capacity by remember(showTableEditor) { mutableStateOf("") }
         var purpose by remember(showTableEditor) { mutableStateOf("") }
         var courtPrice by remember(showTableEditor) { mutableStateOf("") }
         val isSportVenue = venue?.category?.contains("sport", ignoreCase = true) == true || venue?.category?.contains("padel", ignoreCase = true) == true
@@ -745,8 +747,8 @@ fun MerchantDashboardScreen(
             text = {
                 Column(modifier = Modifier.imePadding().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(tableName, { tableName = it }, label = { Text("Name or number") }, singleLine = true)
-                    OutlinedTextField(location, { location = it }, label = { Text("Area / location") }, singleLine = true)
-                    OutlinedTextField(capacity, { capacity = it.filter(Char::isDigit) }, label = { Text("Capacity") }, singleLine = true)
+                    OutlinedTextField(location, { location = it }, label = { Text("Area / location") }, placeholder = { Text("e.g. Main floor") }, singleLine = true)
+                    OutlinedTextField(capacity, { capacity = it.filter(Char::isDigit) }, label = { Text("Capacity") }, placeholder = { Text("e.g. 4") }, singleLine = true)
                     OutlinedTextField(purpose, { purpose = it }, label = { Text("What is this space for?") }, singleLine = true)
                     if (isSportVenue) {
                         OutlinedTextField(courtPrice, { courtPrice = it.filter(Char::isDigit) }, label = { Text("Court price (IDR per session)") }, singleLine = true)
@@ -864,12 +866,25 @@ fun MerchantDashboardScreen(
         var category by remember(showProfileEditor, current.id) { mutableStateOf(current.category) }
         var categoryMenuExpanded by remember(showProfileEditor, current.id) { mutableStateOf(false) }
         var address by remember(showProfileEditor, current.id) { mutableStateOf(current.address) }
-        var hours by remember(showProfileEditor, current.id) { mutableStateOf(current.operatingHours) }
+        val parsedHours = remember(showProfileEditor, current.id) { parseOperatingHours(current.operatingHours) }
+        var openingHour by remember(showProfileEditor, current.id) { mutableStateOf(parsedHours.first) }
+        var closingHour by remember(showProfileEditor, current.id) { mutableStateOf(parsedHours.second) }
         var priceRange by remember(showProfileEditor, current.id) { mutableStateOf(current.priceRange) }
-        var latitude by remember(showProfileEditor, current.id) { mutableStateOf(current.latitude.toString()) }
-        var longitude by remember(showProfileEditor, current.id) { mutableStateOf(current.longitude.toString()) }
+        var priceMenuExpanded by remember(showProfileEditor, current.id) { mutableStateOf(false) }
+        val hadValidCoords = LocationHelper.isValidCoordinatePair(current.latitude, current.longitude)
+        var latitude by remember(showProfileEditor, current.id) { mutableStateOf(if (hadValidCoords) current.latitude.toString() else "") }
+        var longitude by remember(showProfileEditor, current.id) { mutableStateOf(if (hadValidCoords) current.longitude.toString() else "") }
+        var suggestions by remember(showProfileEditor, current.id) { mutableStateOf<List<PhotonPlace>>(emptyList()) }
+        var searchJob by remember(showProfileEditor, current.id) { mutableStateOf<Job?>(null) }
+        var reverseJob by remember(showProfileEditor, current.id) { mutableStateOf<Job?>(null) }
         var isFindingLocation by remember(showProfileEditor, current.id) { mutableStateOf(false) }
         var locationMessage by remember(showProfileEditor, current.id) { mutableStateOf<String?>(null) }
+        val mapLat = latitude.toDoubleOrNull()
+        val mapLng = longitude.toDoubleOrNull()
+        val hasValidCoordinates = LocationHelper.isValidCoordinatePair(mapLat, mapLng)
+        val normalizedOpening = normalizeTime(openingHour)
+        val normalizedClosing = normalizeTime(closingHour)
+        val hoursValid = normalizedOpening != null && normalizedClosing != null
         Surface(
             modifier = Modifier.fillMaxSize().statusBarsPadding(),
             color = MaterialTheme.colorScheme.background
@@ -889,9 +904,11 @@ fun MerchantDashboardScreen(
                             onValueChange = {},
                             readOnly = true,
                             label = { Text("Place type") },
+                            placeholder = { Text("Select place type") },
                             singleLine = true,
-                            modifier = Modifier.fillMaxWidth().clickable { categoryMenuExpanded = true }
+                            modifier = Modifier.fillMaxWidth()
                         )
+                        Box(modifier = Modifier.matchParentSize().clickable { categoryMenuExpanded = true })
                         DropdownMenu(
                             expanded = categoryMenuExpanded,
                             onDismissRequest = { categoryMenuExpanded = false }
@@ -901,21 +918,79 @@ fun MerchantDashboardScreen(
                             }
                         }
                     }
-                    OutlinedTextField(address, { address = it }, label = { Text("Address") }, singleLine = true)
+                    OutlinedTextField(
+                        value = address,
+                        onValueChange = { value ->
+                            address = value
+                            suggestions = emptyList()
+                            searchJob?.cancel()
+                            reverseJob?.cancel()
+                            val term = value.trim()
+                            if (term.length >= 3) {
+                                searchJob = scope.launch {
+                                    delay(350)
+                                    val results = PhotonGeocoder.search(term)
+                                    if (address.trim() == term) suggestions = results
+                                }
+                            }
+                        },
+                        label = { Text("Address") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (suggestions.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            suggestions.forEach { place ->
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            searchJob?.cancel()
+                                            reverseJob?.cancel()
+                                            address = place.address
+                                            latitude = String.format(Locale.US, "%.6f", place.latitude)
+                                            longitude = String.format(Locale.US, "%.6f", place.longitude)
+                                            suggestions = emptyList()
+                                            locationMessage = "Location found on OpenStreetMap"
+                                        },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer
+                                ) {
+                                    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                                        Text(
+                                            text = place.label,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        if (place.address.isNotBlank() && place.address != place.label) {
+                                            Text(
+                                                text = place.address,
+                                                fontSize = 10.5.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     OutlinedButton(
                         onClick = {
+                            searchJob?.cancel()
+                            reverseJob?.cancel()
                             isFindingLocation = true
                             locationMessage = null
                             scope.launch {
-                                val result = GoogleMapsGeocoder.geocode(address)
+                                val result = PhotonGeocoder.search(address).firstOrNull()
                                 isFindingLocation = false
                                 if (result != null) {
-                                    address = result.formattedAddress
-                                    latitude = result.latitude.toString()
-                                    longitude = result.longitude.toString()
-                                    locationMessage = "Location found on Google Maps"
+                                    latitude = String.format(Locale.US, "%.6f", result.latitude)
+                                    longitude = String.format(Locale.US, "%.6f", result.longitude)
+                                    suggestions = emptyList()
+                                    locationMessage = "Location found on OpenStreetMap. Tap the map to fine-tune the pin."
                                 } else {
-                                    locationMessage = "Location not found. Check the address or Maps API key."
+                                    locationMessage = "Location not found. Check your connection, pick a suggestion, or tap the map to set the pin."
                                 }
                             }
                         },
@@ -923,14 +998,103 @@ fun MerchantDashboardScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         if (isFindingLocation) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                        else Text("Find location on Google Maps")
+                        else Text("Find location")
                     }
-                    locationMessage?.let { Text(it, fontSize = 11.sp, color = if (it.startsWith("Location found")) BoothSuccess else MaterialTheme.colorScheme.error) }
-                    OutlinedTextField(hours, { hours = it }, label = { Text("Operating hours") }, singleLine = true)
-                    OutlinedTextField(priceRange, { priceRange = it }, label = { Text("Price range") }, singleLine = true)
+                    OsmMapView(
+                        latitude = if (hasValidCoordinates) mapLat!! else LocationHelper.DEFAULT_UMN_LAT,
+                        longitude = if (hasValidCoordinates) mapLng!! else LocationHelper.DEFAULT_UMN_LNG,
+                        title = name,
+                        onTap = { tapLat, tapLng ->
+                            searchJob?.cancel()
+                            reverseJob?.cancel()
+                            suggestions = emptyList()
+                            latitude = String.format(Locale.US, "%.6f", tapLat)
+                            longitude = String.format(Locale.US, "%.6f", tapLng)
+                            locationMessage = null
+                            reverseJob = scope.launch {
+                                val lookedUp = PhotonGeocoder.reverseAddress(tapLat, tapLng)
+                                if (lookedUp != null) {
+                                    address = lookedUp
+                                    locationMessage = "Address updated from the map pin."
+                                } else {
+                                    locationMessage = "Address lookup failed. Check your connection, or tap Find location to retry."
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(170.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                    )
+                    Text(
+                        text = "Pick an address suggestion, or tap the map to place the pin exactly.",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (!hasValidCoordinates) {
+                        Text(
+                            text = "Find the address or tap the map so customers see an accurate distance.",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    locationMessage?.let {
+                        val isSuccess = it.startsWith("Location found") || it.startsWith("Address updated")
+                        Text(it, fontSize = 11.sp, color = if (isSuccess) BoothSuccess else MaterialTheme.colorScheme.error)
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(latitude, { latitude = it }, label = { Text("Latitude") }, singleLine = true, modifier = Modifier.weight(1f))
-                        OutlinedTextField(longitude, { longitude = it }, label = { Text("Longitude") }, singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(
+                            openingHour,
+                            { openingHour = it },
+                            label = { Text("Opening Hour") },
+                            placeholder = { Text("e.g. 08:00") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            closingHour,
+                            { closingHour = it },
+                            label = { Text("Closing Hour") },
+                            placeholder = { Text("e.g. 22:00") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (!hoursValid) {
+                        val hoursEmpty = openingHour.isBlank() && closingHour.isBlank()
+                        Text(
+                            text = if (hoursEmpty) "Enter opening and closing hours, e.g. 08:00 and 22:00."
+                            else "Use HH:MM format, e.g. 08:00 and 22:00.",
+                            fontSize = 11.sp,
+                            color = if (hoursEmpty) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
+                        )
+                    }
+                    Box {
+                        OutlinedTextField(
+                            value = priceRange,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Price range") },
+                            placeholder = { Text("Select price range") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Box(modifier = Modifier.matchParentSize().clickable { priceMenuExpanded = true })
+                        DropdownMenu(
+                            expanded = priceMenuExpanded,
+                            onDismissRequest = { priceMenuExpanded = false }
+                        ) {
+                            VENUE_PRICE_BUCKETS.forEach { option ->
+                                DropdownMenuItem(text = { Text(option) }, onClick = { priceRange = option; priceMenuExpanded = false })
+                            }
+                        }
+                    }
+                    if (priceRange.isBlank() || priceRange.trim().equals("Set your price range", ignoreCase = true)) {
+                        Text(
+                            text = "Select a price range bucket.",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                     if (draftVenueImageBitmap != null) {
                         Image(
@@ -950,18 +1114,6 @@ fun MerchantDashboardScreen(
                     OutlinedButton(onClick = { venueImagePicker.launch("image/*") }, modifier = Modifier.fillMaxWidth()) {
                         Text("Upload venue photo")
                     }
-                    val mapPoint = LatLng(latitude.toDoubleOrNull() ?: current.latitude, longitude.toDoubleOrNull() ?: current.longitude)
-                    val camera = rememberCameraPositionState { position = CameraPosition.fromLatLngZoom(mapPoint, 15f) }
-                    LaunchedEffect(mapPoint) {
-                        camera.position = CameraPosition.fromLatLngZoom(mapPoint, 15f)
-                    }
-                    GoogleMap(
-                        modifier = Modifier.fillMaxWidth().height(160.dp),
-                        cameraPositionState = camera,
-                        properties = MapProperties(isBuildingEnabled = true),
-                        uiSettings = MapUiSettings(zoomControlsEnabled = false, mapToolbarEnabled = false)
-                    ) { Marker(state = MarkerState(position = mapPoint), title = name) }
-                    Text("Enter an address and tap Find location to place the venue automatically.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { showProfileEditor = false }, modifier = Modifier.weight(1f)) { Text("Cancel") }
@@ -972,7 +1124,8 @@ fun MerchantDashboardScreen(
                         } else current.imageUrl
                         val edited = current.copy(
                             name = name.trim(), category = category.trim(), address = address.trim(),
-                            operatingHours = hours.trim(), priceRange = priceRange.trim(),
+                            operatingHours = if (hoursValid) formatOperatingHours(normalizedOpening!!, normalizedClosing!!) else current.operatingHours,
+                            priceRange = priceRange.trim(),
                             latitude = latitude.toDoubleOrNull() ?: current.latitude,
                             longitude = longitude.toDoubleOrNull() ?: current.longitude,
                             imageUrl = imageUrl
@@ -982,7 +1135,7 @@ fun MerchantDashboardScreen(
                         if (saved) venue = edited
                         showProfileEditor = false
                     }
-                    }, enabled = name.isNotBlank() && address.isNotBlank(), modifier = Modifier.weight(1f)) { Text("Save") }
+                    }, enabled = name.isNotBlank() && category.isNotBlank() && address.isNotBlank() && hasValidCoordinates && hoursValid && priceRange.isNotBlank() && !priceRange.trim().equals("Set your price range", ignoreCase = true), modifier = Modifier.weight(1f)) { Text("Save") }
                 }
                 OutlinedButton(
                     onClick = {

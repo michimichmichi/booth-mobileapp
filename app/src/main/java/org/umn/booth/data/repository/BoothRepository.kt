@@ -9,6 +9,10 @@ import org.umn.booth.data.local.BoothDatabaseHelper
 import org.umn.booth.data.model.ReservationTicket
 import org.umn.booth.data.model.TableSession
 import org.umn.booth.data.model.Venue
+import org.umn.booth.data.model.cleanVenueAddress
+import org.umn.booth.data.model.cleanVenueCategory
+import org.umn.booth.data.model.cleanVenuePriceRange
+import org.umn.booth.data.model.withoutPlaceholderFields
 import org.umn.booth.data.model.CommunityCircle
 import org.umn.booth.data.model.MenuItem
 import org.umn.booth.data.network.SupabaseClient
@@ -182,12 +186,12 @@ class BoothRepository(context: Context) {
                     Venue(
                         id = dto.id,
                         name = dto.name,
-                        category = dto.category,
-                        address = dto.address,
+                        category = cleanVenueCategory(dto.category),
+                        address = cleanVenueAddress(dto.address),
                         distanceKm = dto.distanceKm,
                         rating = dto.rating,
                         reviewCount = dto.reviewCount,
-                        priceRange = dto.priceRange,
+                        priceRange = cleanVenuePriceRange(dto.priceRange),
                         operatingHours = dto.operatingHours,
                         imageRes = R.drawable.ic_launcher_foreground,
                         imageUrl = dto.imageUrl,
@@ -219,12 +223,12 @@ class BoothRepository(context: Context) {
                 .map { it.trim() }
                 .filter { it.isNotBlank() && !it.equals("Published", ignoreCase = true) }
                 .distinct()
-            venue.copy(visitorInitials = visitors, tableCategories = tableCategories)
+            venue.withoutPlaceholderFields().copy(visitorInitials = visitors, tableCategories = tableCategories)
         }
     }
 
     suspend fun getVenueById(venueId: String): Venue? = withContext(Dispatchers.IO) {
-        dbHelper.getVenueById(venueId)
+        dbHelper.getVenueById(venueId)?.withoutPlaceholderFields()
     }
 
     suspend fun updateVenueProfile(venue: Venue): Boolean = withContext(Dispatchers.IO) {

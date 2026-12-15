@@ -448,7 +448,7 @@ fun VenueDetailScreen(
                                 maxLines = 1
                             )
                             Text(
-                                text = "Tangerang • ${venue.distanceKm} km away from your location",
+                                text = "${org.umn.booth.data.location.LocationHelper.formatDistanceKm(venue.distanceKm)} away from your location",
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

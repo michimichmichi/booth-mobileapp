@@ -84,8 +84,32 @@ fun BoothNavGraph(
     var registeredUserEmail by remember { mutableStateOf("") }
     var userProfileBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var pendingInviteCode by remember { mutableStateOf("") }
+    var pendingSignupName by remember { mutableStateOf("") }
+    var pendingSignupEmail by remember { mutableStateOf("") }
+    var pendingSignupPhone by remember { mutableStateOf("") }
+    var pendingSignupPassword by remember { mutableStateOf("") }
+    var pendingSignupPhoto by remember { mutableStateOf<Bitmap?>(null) }
+    var isCompletingRegistration by remember { mutableStateOf(false) }
+    var completionError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val repository = remember { BoothRepository(context) }
+
+    fun clearPendingSignup() {
+        pendingSignupName = ""
+        pendingSignupEmail = ""
+        pendingSignupPhone = ""
+        pendingSignupPassword = ""
+        pendingSignupPhoto = null
+        completionError = null
+    }
+
+    fun navigateBackToAuth() {
+        if (!navController.popBackStack()) {
+            navController.navigate(Screen.RoleSelection.route) {
+                popUpTo(0) { inclusive = true }
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         SupabaseClient.refreshSession()
@@ -125,6 +149,7 @@ fun BoothNavGraph(
         }
 
         composable(Screen.RoleSelection.route) {
+            LaunchedEffect(Unit) { clearPendingSignup() }
             RoleSelectionScreen(
                 onContinue = { role ->
                     if (role == UserRole.MERCHANT) {
@@ -141,7 +166,7 @@ fun BoothNavGraph(
 
         composable(Screen.Registration.route) {
             RegistrationScreen(
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = { navigateBackToAuth() },
                 onContinue = { name, email, phone, password ->
                     registeredUserName = name
                     registeredUserEmail = email
@@ -153,31 +178,34 @@ fun BoothNavGraph(
                     if (initials.isNotEmpty()) {
                         registeredUserInitials = initials
                     }
-                    scope.launch {
-                        val ok = SupabaseClient.signUp(email, password, name, phone)
-                        if (ok && SupabaseClient.isAuthenticated()) {
-                            navController.navigate(Screen.ProfilePicture.route)
-                        } else if (ok) {
-                            Toast.makeText(context, "Account created. Verify your email, then sign in.", Toast.LENGTH_LONG).show()
-                            navController.navigate(Screen.CustomerLogin.route) {
-                                popUpTo(Screen.Registration.route) { inclusive = true }
-                            }
-                        } else {
-                            Toast.makeText(context, SupabaseClient.lastAuthError ?: "Could not create the account.", Toast.LENGTH_LONG).show()
-                        }
-                    }
+                    pendingSignupName = name
+                    pendingSignupEmail = email
+                    pendingSignupPhone = phone
+                    pendingSignupPassword = password
+                    pendingSignupPhoto = null
+                    completionError = null
+                    navController.navigate(Screen.ProfilePicture.route)
                 },
                 onLoginClick = {
-                    navController.navigate(Screen.CustomerLogin.route)
+                    navController.navigate(Screen.CustomerLogin.route) {
+                        popUpTo(Screen.RoleSelection.route) { inclusive = false }
+                        launchSingleTop = true
+                    }
                 }
             )
         }
 
         composable(Screen.CustomerLogin.route) {
             CustomerLoginScreen(
-                onNavigateBack = { navController.popBackStack() },
-                onCreateAccount = { navController.navigate(Screen.Registration.route) },
+                onNavigateBack = { navigateBackToAuth() },
+                onCreateAccount = {
+                    navController.navigate(Screen.Registration.route) {
+                        popUpTo(Screen.RoleSelection.route) { inclusive = false }
+                        launchSingleTop = true
+                    }
+                },
                 onLoginSuccess = {
+                    clearPendingSignup()
                     scope.launch {
                         SupabaseClient.getCurrentProfile()?.let { profile ->
                             if (profile.first.isNotBlank()) {
@@ -189,14 +217,13 @@ fun BoothNavGraph(
                         }
                         val avatarUrl = SupabaseClient.getCurrentProfileAvatarUrl()
                         userProfileBitmap = avatarUrl?.let { SupabaseClient.downloadImageBitmap(it) }
-                        if (userProfileBitmap != null && SupabaseClient.getCurrentProfileFaceVerified() == false) {
-                            navController.navigate(Screen.FaceVerification.route) {
-                                popUpTo(Screen.CustomerLogin.route) { inclusive = true }
-                            }
+                        val nextRoute = if (userProfileBitmap != null && SupabaseClient.getCurrentProfileFaceVerified() == false) {
+                            Screen.FaceVerification.route
                         } else {
-                            navController.navigate(Screen.Explore.route) {
-                                popUpTo(Screen.CustomerLogin.route) { inclusive = true }
-                            }
+                            Screen.Explore.route
+                        }
+                        navController.navigate(nextRoute) {
+                            popUpTo(0) { inclusive = true }
                         }
                     }
                 }
@@ -206,23 +233,15 @@ fun BoothNavGraph(
         composable(Screen.ProfilePicture.route) {
             ProfilePictureScreen(
                 userInitials = registeredUserInitials,
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = { navigateBackToAuth() },
                 onContinue = { bitmap ->
-                    scope.launch {
+                    if (bitmap == null) {
+                        Toast.makeText(context, "Capture a profile photo before continuing.", Toast.LENGTH_LONG).show()
+                    } else {
                         userProfileBitmap = bitmap
-                        val captured = bitmap
-                        if (captured == null) {
-                            Toast.makeText(context, "Capture a profile photo before continuing.", Toast.LENGTH_LONG).show()
-                            return@launch
-                        }
-                        val imageUrl = SupabaseClient.uploadProfileImage(registeredUserEmail, captured)
-                        if (imageUrl == null || !SupabaseClient.saveProfileAvatar(imageUrl)) {
-                            Toast.makeText(context, "The profile photo could not be saved. Check your connection and try again.", Toast.LENGTH_LONG).show()
-                            return@launch
-                        }
-                        navController.navigate(Screen.FaceVerification.route) {
-                            popUpTo(Screen.ProfilePicture.route) { inclusive = true }
-                        }
+                        pendingSignupPhoto = bitmap
+                        completionError = null
+                        navController.navigate(Screen.FaceVerification.route)
                     }
                 }
             )
@@ -232,10 +251,66 @@ fun BoothNavGraph(
             FaceVerificationScreen(
                 profileBitmap = userProfileBitmap,
                 userInitials = registeredUserInitials,
-                onNavigateBack = { navController.popBackStack() },
+                isCompleting = isCompletingRegistration,
+                completionError = completionError,
+                onNavigateBack = { navigateBackToAuth() },
                 onVerificationSuccess = {
-                    navController.navigate(Screen.Explore.route) {
-                        popUpTo(Screen.FaceVerification.route) { inclusive = true }
+                    if (!isCompletingRegistration) {
+                        isCompletingRegistration = true
+                        completionError = null
+                        scope.launch {
+                            try {
+                                if (pendingSignupEmail.isBlank()) {
+                                    // Existing account: verification is the only step to save.
+                                    if (SupabaseClient.markFaceVerified()) {
+                                        navController.navigate(Screen.Explore.route) {
+                                            popUpTo(0) { inclusive = true }
+                                        }
+                                    } else {
+                                        completionError = "Could not save face verification. Check your connection and try again."
+                                    }
+                                    return@launch
+                                }
+
+                                if (!SupabaseClient.isAuthenticated()) {
+                                    val ok = SupabaseClient.signUp(pendingSignupEmail, pendingSignupPassword, pendingSignupName, pendingSignupPhone)
+                                    if (!ok) {
+                                        completionError = SupabaseClient.lastAuthError ?: "Could not create the account."
+                                        return@launch
+                                    }
+                                    if (!SupabaseClient.isAuthenticated()) {
+                                        Toast.makeText(context, "Account created. Verify your email, then sign in.", Toast.LENGTH_LONG).show()
+                                        clearPendingSignup()
+                                        navController.navigate(Screen.CustomerLogin.route) {
+                                            popUpTo(0) { inclusive = true }
+                                        }
+                                        return@launch
+                                    }
+                                }
+
+                                val photo = pendingSignupPhoto
+                                if (photo == null) {
+                                    completionError = "Go back to the profile picture step and choose a photo."
+                                    return@launch
+                                }
+                                val imageUrl = SupabaseClient.uploadProfileImage(pendingSignupEmail, photo)
+                                if (imageUrl == null || !SupabaseClient.saveProfileAvatar(imageUrl)) {
+                                    completionError = "Could not save your profile photo. Check your connection and try again."
+                                    return@launch
+                                }
+                                if (!SupabaseClient.markFaceVerified()) {
+                                    completionError = "Could not save face verification. Check your connection and try again."
+                                    return@launch
+                                }
+
+                                clearPendingSignup()
+                                navController.navigate(Screen.Explore.route) {
+                                    popUpTo(0) { inclusive = true }
+                                }
+                            } finally {
+                                isCompletingRegistration = false
+                            }
+                        }
                     }
                 }
             )
@@ -437,7 +512,7 @@ fun BoothNavGraph(
 
         composable(Screen.MerchantLogin.route) {
             MerchantLoginScreen(
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = { navigateBackToAuth() },
                 onLoginSuccess = { venueId ->
                     navController.navigate(Screen.MerchantDashboard.createRoute(venueId))
                 }

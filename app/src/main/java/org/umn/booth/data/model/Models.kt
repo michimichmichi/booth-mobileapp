@@ -1,6 +1,7 @@
 package org.umn.booth.data.model
 
 import androidx.annotation.DrawableRes
+import java.util.Locale
 
 data class Venue(
     val id: String,
@@ -52,6 +53,36 @@ data class TableSession(
     val isSport: Boolean = false,
     val courtPrice: Int = 0,
     val playerLimit: Int = 0
+)
+
+fun cleanVenueCategory(value: String): String =
+    if (value.trim().equals("Merchant venue", ignoreCase = true)) "" else value
+
+fun cleanVenueAddress(value: String): String =
+    if (value.trim().equals("Add your address", ignoreCase = true)) "" else value
+
+fun cleanVenuePriceRange(value: String): String =
+    if (value.trim().equals("Set your price range", ignoreCase = true)) "" else value
+
+fun normalizeTime(value: String): String? {
+    val match = Regex("^(\\d{1,2})[.:](\\d{2})$").matchEntire(value.trim()) ?: return null
+    val hour = match.groupValues[1].toIntOrNull() ?: return null
+    val minute = match.groupValues[2].toIntOrNull() ?: return null
+    if (hour !in 0..23 || minute !in 0..59) return null
+    return String.format(Locale.US, "%02d:%02d", hour, minute)
+}
+
+fun parseOperatingHours(value: String): Pair<String, String> {
+    val match = Regex("(\\d{1,2}[.:]\\d{2})\\s*[-–—]\\s*(\\d{1,2}[.:]\\d{2})").find(value) ?: return "" to ""
+    return (normalizeTime(match.groupValues[1]) ?: "") to (normalizeTime(match.groupValues[2]) ?: "")
+}
+
+fun formatOperatingHours(open: String, close: String): String = "$open - $close"
+
+fun Venue.withoutPlaceholderFields(): Venue = copy(
+    category = cleanVenueCategory(category),
+    address = cleanVenueAddress(address),
+    priceRange = cleanVenuePriceRange(priceRange)
 )
 
 data class MenuItem(
