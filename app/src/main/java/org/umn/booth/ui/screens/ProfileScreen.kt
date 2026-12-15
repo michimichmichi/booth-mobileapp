@@ -93,6 +93,7 @@ fun ProfileScreen(
     onFriendsClick: () -> Unit = {},
     onSignOutClick: () -> Unit,
     onAccountUpdated: (String, String) -> Unit = { _, _ -> },
+    onProfilePhotoUpdated: (Bitmap) -> Unit = {},
     onMerchantModeClick: () -> Unit = {},
     darkTheme: Boolean = false,
     onDarkThemeChange: (Boolean) -> Unit = {}
@@ -150,6 +151,7 @@ fun ProfileScreen(
                         val imageUrl = SupabaseClient.uploadProfileImage(userEmail, candidate)
                         if (imageUrl != null && SupabaseClient.saveProfileAvatar(imageUrl)) {
                             displayedProfileBitmap = candidate
+                            onProfilePhotoUpdated(candidate)
                             profileMessage = "Profile photo updated after face matching."
                         } else {
                             profileMessage = "Face matched, but the photo could not be saved."

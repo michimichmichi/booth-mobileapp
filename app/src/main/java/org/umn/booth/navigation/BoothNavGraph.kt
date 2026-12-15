@@ -122,6 +122,10 @@ fun BoothNavGraph(
             }
             if (profile.second.isNotBlank()) registeredUserEmail = profile.second
         }
+        if (SupabaseClient.isAuthenticated()) {
+            val avatarUrl = SupabaseClient.getCurrentProfileAvatarUrl()
+            userProfileBitmap = avatarUrl?.let { SupabaseClient.downloadImageBitmap(it) }
+        }
     }
 
     NavHost(
@@ -138,7 +142,12 @@ fun BoothNavGraph(
                             val merchantVenue = SupabaseClient.getLinkedMerchantVenue()
                             when {
                                 merchantVenue != null -> Screen.MerchantDashboard.createRoute(merchantVenue)
-                                !avatar.isNullOrBlank() && SupabaseClient.getCurrentProfileFaceVerified() == false -> Screen.FaceVerification.route
+                                !avatar.isNullOrBlank() && SupabaseClient.getCurrentProfileFaceVerified() == false -> {
+                                    if (userProfileBitmap == null) {
+                                        userProfileBitmap = SupabaseClient.downloadImageBitmap(avatar)
+                                    }
+                                    if (userProfileBitmap != null) Screen.FaceVerification.route else Screen.Explore.route
+                                }
                                 else -> Screen.Explore.route
                             }
                         } else Screen.RoleSelection.route
@@ -495,6 +504,7 @@ fun BoothNavGraph(
                     registeredUserInitials = name.trim().split(" ").filter { it.isNotBlank() }
                         .map { it.first().uppercase() }.take(2).joinToString("")
                 },
+                onProfilePhotoUpdated = { bitmap -> userProfileBitmap = bitmap },
                 onMerchantModeClick = { navController.navigate(Screen.MerchantLogin.route) },
                 onSignOutClick = {
                     repository.clearPrivateCache()
