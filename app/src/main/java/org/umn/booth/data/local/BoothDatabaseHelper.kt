@@ -778,45 +778,51 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
     }
 
     fun bookSeat(sessionId: String, seatNumber: Int, guestName: String, guestInitials: String, hostUserId: String? = null): TableSession? {
-        val session = getTableSessionById(sessionId) ?: return null
-        val capacity = session.capacity()
-        if (session.circleType == "Booked" || session.closedAt != null || session.filledSeats >= capacity) return null
-        if (seatNumber !in 1..capacity || session.members.any { it.seatNumber == seatNumber }) return null
-        val updatedMembers = session.members.toMutableList()
-        val becomesHost = session.hostName.isBlank()
-        updatedMembers.add(
-            TableMember(
-                name = guestName,
-                initials = guestInitials,
-                isHost = becomesHost,
-                seatNumber = seatNumber
-            )
-        )
-        val newFilledSeats = (session.filledSeats + 1).coerceAtMost(capacity)
-        val updatedSession = session.copy(
-            members = updatedMembers,
-            filledSeats = newFilledSeats,
-            circleType = if (session.circleType == "Available") "Active Circle" else session.circleType,
-            hostName = if (becomesHost) guestName else session.hostName,
-            hostInitials = if (becomesHost) guestInitials else session.hostInitials,
-            hostRole = if (becomesHost) "Table host" else session.hostRole,
-            hostUserId = if (becomesHost) hostUserId else session.hostUserId,
-            openedAt = if (becomesHost) java.time.Instant.now().toString() else session.openedAt
-        )
-
         val db = writableDatabase
-        val cv = ContentValues().apply {
-            put("filled_seats", newFilledSeats)
-            put("circle_type", updatedSession.circleType)
-            put("host_name", updatedSession.hostName)
-            put("host_initials", updatedSession.hostInitials)
-            put("host_role", updatedSession.hostRole)
-            put("host_user_id", updatedSession.hostUserId)
-            put("opened_at", updatedSession.openedAt)
-            put("members", updatedMembers.joinToString(";;;") { "${it.name}:::${it.initials}:::${it.isHost}:::${it.seatNumber}" })
+        db.beginTransaction()
+        try {
+            val session = getTableSessionById(sessionId) ?: return null
+            val capacity = session.capacity()
+            if (session.circleType == "Booked" || session.closedAt != null || session.filledSeats >= capacity) return null
+            if (seatNumber !in 1..capacity || session.members.any { it.seatNumber == seatNumber }) return null
+            val updatedMembers = session.members.toMutableList()
+            val becomesHost = session.hostName.isBlank()
+            updatedMembers.add(
+                TableMember(
+                    name = guestName,
+                    initials = guestInitials,
+                    isHost = becomesHost,
+                    seatNumber = seatNumber
+                )
+            )
+            val newFilledSeats = (session.filledSeats + 1).coerceAtMost(capacity)
+            val updatedSession = session.copy(
+                members = updatedMembers,
+                filledSeats = newFilledSeats,
+                circleType = if (session.circleType == "Available") "Active Circle" else session.circleType,
+                hostName = if (becomesHost) guestName else session.hostName,
+                hostInitials = if (becomesHost) guestInitials else session.hostInitials,
+                hostRole = if (becomesHost) "Table host" else session.hostRole,
+                hostUserId = if (becomesHost) hostUserId else session.hostUserId,
+                openedAt = if (becomesHost) java.time.Instant.now().toString() else session.openedAt
+            )
+
+            val cv = ContentValues().apply {
+                put("filled_seats", newFilledSeats)
+                put("circle_type", updatedSession.circleType)
+                put("host_name", updatedSession.hostName)
+                put("host_initials", updatedSession.hostInitials)
+                put("host_role", updatedSession.hostRole)
+                put("host_user_id", updatedSession.hostUserId)
+                put("opened_at", updatedSession.openedAt)
+                put("members", updatedMembers.joinToString(";;;") { "${it.name}:::${it.initials}:::${it.isHost}:::${it.seatNumber}" })
+            }
+            db.update(TABLE_SESSIONS, cv, "id = ?", arrayOf(sessionId))
+            db.setTransactionSuccessful()
+            return updatedSession
+        } finally {
+            db.endTransaction()
         }
-        db.update(TABLE_SESSIONS, cv, "id = ?", arrayOf(sessionId))
-        return updatedSession
     }
 
     fun getPendingReservations(): List<ReservationTicket> {

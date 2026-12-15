@@ -14,6 +14,8 @@ import org.umn.booth.data.model.cleanVenueAddress
 import org.umn.booth.data.model.cleanVenueCategory
 import org.umn.booth.data.model.cleanVenuePriceRange
 import org.umn.booth.data.model.withoutPlaceholderFields
+import org.umn.booth.data.model.capacity
+import org.umn.booth.data.model.memberAtSeat
 import org.umn.booth.data.model.CommunityCircle
 import org.umn.booth.data.model.MenuItem
 import org.umn.booth.data.network.SupabaseClient
@@ -438,6 +440,12 @@ class BoothRepository(context: Context) {
     }
 
     suspend fun bookSeat(sessionId: String, seatNumber: Int, guestName: String, guestInitials: String, hostUserId: String? = null): TableSession? = withContext(Dispatchers.IO) {
+        val localSession = dbHelper.getTableSessionById(sessionId) ?: return@withContext null
+        val localCapacity = localSession.capacity()
+        if (localSession.closedAt != null || localSession.circleType == "Booked" ||
+            localSession.filledSeats >= localCapacity || seatNumber !in 1..localCapacity ||
+            localSession.memberAtSeat(seatNumber) != null
+        ) return@withContext null
         val offline = !isOnline()
         if (!offline) {
             val remoteBooked = SupabaseClient.bookTableSession(sessionId, seatNumber, guestName, guestInitials)
