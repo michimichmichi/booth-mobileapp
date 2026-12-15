@@ -1060,6 +1060,7 @@ fun MerchantDashboardScreen(
                     scope.launch {
                         val imageUrl = if (draftVenueImageBitmap != null) {
                             org.umn.booth.data.network.SupabaseClient.uploadBusinessImage("venue-images", "$venueId/cover", draftVenueImageBitmap!!)
+                                ?: current.imageUrl
                         } else current.imageUrl
                         val edited = current.copy(
                             name = name.trim(), category = category.trim(), address = address.trim(),
