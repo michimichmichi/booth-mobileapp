@@ -726,6 +726,10 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
                 put("host_role", "Waiting for first booker")
                 putNull("opened_at")
                 putNull("closed_at")
+                put("tags", "")
+                put("is_sport", 0)
+                put("player_limit", 0)
+                put("court_price", 0)
             }
         }
         db.update(TABLE_SESSIONS, cv, "id = ?", arrayOf(sessionId))

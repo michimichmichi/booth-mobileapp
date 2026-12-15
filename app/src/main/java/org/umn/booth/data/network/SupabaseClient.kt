@@ -837,6 +837,10 @@ object SupabaseClient {
                     put("host_role", "Waiting for first booker")
                     put("opened_at", JSONObject.NULL)
                     put("closed_at", JSONObject.NULL)
+                    put("tags", JSONArray())
+                    put("is_sport", false)
+                    put("player_limit", 0)
+                    put("court_price", 0)
                 }
             }
             val response = httpClient.patch("$supabaseUrl/rest/v1/table_sessions?id=eq.$sessionId") {

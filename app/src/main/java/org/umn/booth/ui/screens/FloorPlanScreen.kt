@@ -37,6 +37,8 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.TableRestaurant
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -96,6 +98,7 @@ fun FloorPlanScreen(
     }
 
     val uiState by viewModel.uiState.collectAsState()
+    BackHandler(enabled = uiState.isSubmitting) { }
     val allSessions = uiState.availableSessions
     val currentSession = uiState.session
     val currentVenue = uiState.venue
@@ -107,7 +110,7 @@ fun FloorPlanScreen(
     }
     if (currentSession == null || currentVenue == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("No tables are available at this venue yet.")
+            Text(uiState.errorMessage ?: "No tables are available at this venue yet.")
         }
         return
     }
@@ -136,6 +139,7 @@ fun FloorPlanScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .navigationBarsPadding()
                         .padding(horizontal = 16.dp, vertical = 12.dp)
                 ) {
                     if (isCurrentUserHost) {
@@ -158,17 +162,19 @@ fun FloorPlanScreen(
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
                             )
+                            val playersNow = (currentSession.filledSeats + 1).coerceAtLeast(1)
+                            val courtShareNow = if (isSportSession && currentSession.courtPrice > 0) {
+                                (currentSession.courtPrice + playersNow - 1) / playersNow
+                            } else 0
                             Text(
-                                text = "Estimated total: Rp ${String.format("%,d", subtotal).replace(',', '.')}",
+                                text = "Estimated total: Rp ${String.format("%,d", subtotal + courtShareNow).replace(',', '.')}",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            if (currentSession.isSport && currentSession.courtPrice > 0) {
-                                val players = (currentSession.filledSeats + 1).coerceAtLeast(1)
-                                val share = (currentSession.courtPrice + players - 1) / players
+                            if (courtShareNow > 0) {
                                 Text(
-                                    text = "Court share now: Rp ${String.format("%,d", share).replace(',', '.')} / player",
+                                    text = "Court share now: Rp ${String.format("%,d", courtShareNow).replace(',', '.')} / player",
                                     fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.primary
                                 )
@@ -180,7 +186,8 @@ fun FloorPlanScreen(
 
                         Button(
                             onClick = {
-                                if (currentSession.hostUserId == null && currentSession.hostName.isBlank()) {
+                                val needsSportLimit = isSportSession && currentSession.playerLimit <= 0 && sportPlayerLimit.isBlank()
+                                if ((currentSession.hostUserId == null && currentSession.hostName.isBlank()) || needsSportLimit) {
                                     showCategoryDialog = true
                                 } else {
                                     viewModel.confirmReservation(
@@ -230,7 +237,7 @@ fun FloorPlanScreen(
                     .height(200.dp)
             ) {
                 AsyncImage(
-                    model = currentVenue.imageRes,
+                    model = currentVenue.imageUrl ?: currentVenue.imageRes,
                     contentDescription = currentVenue.name,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -252,6 +259,7 @@ fun FloorPlanScreen(
                 ) {
                     IconButton(
                         onClick = onNavigateBack,
+                        enabled = !uiState.isSubmitting,
                         modifier = Modifier
                             .size(36.dp)
                             .background(Color.Black.copy(alpha = 0.5f), CircleShape)
@@ -369,7 +377,7 @@ fun FloorPlanScreen(
                 val filteredSessions = if (selectedZone == "All Zones") {
                     allSessions
                 } else {
-                    allSessions.filter { it.locationArea.contains(selectedZone, ignoreCase = true) }.ifEmpty { allSessions }
+                    allSessions.filter { it.locationArea.contains(selectedZone, ignoreCase = true) }
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -385,7 +393,7 @@ fun FloorPlanScreen(
                                 Card(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clickable { viewModel.selectTable(session) },
+                                        .clickable(enabled = !uiState.isSubmitting) { viewModel.selectTable(session) },
                                     shape = RoundedCornerShape(14.dp),
                                     colors = CardDefaults.cardColors(
                                         containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
@@ -570,7 +578,7 @@ fun FloorPlanScreen(
                                             },
                                             shape = CircleShape
                                         )
-                                        .clickable {
+                                        .clickable(enabled = !uiState.isSubmitting) {
                                             if (!isOccupied) {
                                                 viewModel.selectSeat(seatNum)
                                             }
@@ -631,7 +639,7 @@ fun FloorPlanScreen(
                                         Surface(
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .clickable(enabled = !isOccupied) {
+                                                .clickable(enabled = !isOccupied && !uiState.isSubmitting) {
                                                     viewModel.selectSeat(seatNum)
                                                 },
                                             shape = RoundedCornerShape(10.dp),
