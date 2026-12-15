@@ -320,6 +320,10 @@ class BoothRepository(context: Context) {
             .filter { it.isNotBlank() }
             .toSet()
 
+    suspend fun hasPendingReservationSync(ticketCode: String): Boolean = withContext(Dispatchers.IO) {
+        ticketCode in pendingReservationTicketCodes() || ticketCode in dbHelper.getPendingReservations().map { it.ticketCode }
+    }
+
     suspend fun getAllReservations(): List<ReservationTicket> = withContext(Dispatchers.IO) {
         if (isOnline()) syncPendingOperations()
         val protectedTickets = pendingReservationTicketCodes()

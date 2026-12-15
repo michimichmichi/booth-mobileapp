@@ -71,12 +71,13 @@ fun ReviewFeedbackScreen(
     onNavigateBack: () -> Unit,
     onSubmitSuccess: () -> Unit
 ) {
-    var overallRating by remember { mutableIntStateOf(0) }
-    var personalFeedback by remember { mutableStateOf("") }
+    var overallRating by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
+    var personalFeedback by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     val context = LocalContext.current
     val repository = remember { BoothRepository(context) }
     val scope = rememberCoroutineScope()
     var activeReservation by remember { mutableStateOf<ReservationTicket?>(null) }
+    var isSubmitting by remember { mutableStateOf(false) }
 
     val selectedCompliments = remember {
         mutableStateListOf<String>()
@@ -150,13 +151,18 @@ fun ReviewFeedbackScreen(
                 ) {
                     Button(
                         onClick = {
-                            val reservation = activeReservation
-                            if (reservation?.venueId != null) {
-                                scope.launch {
-                                    repository.submitReview(reservation.venueId, reservation.ticketCode, overallRating, personalFeedback, selectedCompliments.toList())
+                            if (isSubmitting) return@Button
+                            val reservation = activeReservation ?: return@Button
+                            val venueId = reservation.venueId?.takeIf { it.isNotBlank() } ?: return@Button
+                            isSubmitting = true
+                            scope.launch {
+                                try {
+                                    repository.submitReview(venueId, reservation.ticketCode, overallRating, personalFeedback, selectedCompliments.toList())
                                     onSubmitSuccess()
+                                } finally {
+                                    isSubmitting = false
                                 }
-                            } else onSubmitSuccess()
+                            }
                         },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -166,7 +172,7 @@ fun ReviewFeedbackScreen(
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary
                         ),
-                        enabled = activeReservation != null && overallRating > 0
+                        enabled = !isSubmitting && activeReservation?.venueId?.isNotBlank() == true && overallRating > 0
                     ) {
                         Text(
                             text = "Submit Review & Finish →",
@@ -182,7 +188,7 @@ fun ReviewFeedbackScreen(
                         text = "Skip for now",
                         fontSize = 12.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.clickable { onSubmitSuccess() }
+                        modifier = Modifier.clickable(enabled = !isSubmitting) { onSubmitSuccess() }
                     )
                 }
             }
@@ -205,6 +211,18 @@ fun ReviewFeedbackScreen(
                 ) {
                     Text(
                         text = "Complete a reservation before leaving a review.",
+                        modifier = Modifier.padding(16.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp
+                    )
+                }
+            } else if (activeReservation?.venueId.isNullOrBlank()) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Text(
+                        text = "This reservation has no venue linked, so a review cannot be saved.",
                         modifier = Modifier.padding(16.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp
