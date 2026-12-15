@@ -366,7 +366,7 @@ class BoothRepository(context: Context) {
 
     suspend fun finishReservation(ticketCode: String) = withContext(Dispatchers.IO) {
         dbHelper.finishReservation(ticketCode)
-        if (isOnline() && !SupabaseClient.finishReservation(ticketCode)) {
+        if (!isOnline() || !SupabaseClient.finishReservation(ticketCode)) {
             dbHelper.enqueueOperation("reservation-finish-$ticketCode", "RESERVATION_FINISH", JSONObject().put("ticket_code", ticketCode).toString())
         }
     }
