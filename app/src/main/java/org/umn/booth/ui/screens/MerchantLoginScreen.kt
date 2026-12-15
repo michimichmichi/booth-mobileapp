@@ -78,10 +78,10 @@ fun MerchantLoginScreen(
     onLoginSuccess: (String) -> Unit
 ) {
     val context = LocalContext.current
-    var emailInput by remember { mutableStateOf("") }
+    var emailInput by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var passwordInput by remember { mutableStateOf("") }
-    var fullNameInput by remember { mutableStateOf("") }
-    var isSignUp by remember { mutableStateOf(false) }
+    var fullNameInput by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var isSignUp by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var isSubmitting by remember { mutableStateOf(false) }
     var formMessage by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()

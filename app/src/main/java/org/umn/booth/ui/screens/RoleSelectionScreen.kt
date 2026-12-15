@@ -60,7 +60,7 @@ fun RoleSelectionScreen(
     onContinue: (UserRole) -> Unit,
     onLoginClick: () -> Unit
 ) {
-    var selectedRole by remember { mutableStateOf(UserRole.CUSTOMER) }
+    var selectedRole by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(UserRole.CUSTOMER) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     Scaffold(

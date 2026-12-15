@@ -29,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,7 +45,7 @@ fun CustomerLoginScreen(
     onLoginSuccess: () -> Unit,
     onCreateAccount: () -> Unit
 ) {
-    var email by remember { mutableStateOf("") }
+    var email by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
     var submitting by remember { mutableStateOf(false) }
@@ -104,9 +105,14 @@ fun CustomerLoginScreen(
                     submitting = true
                     message = null
                     scope.launch {
-                        val ok = SupabaseClient.signIn(email.trim(), password)
-                        submitting = false
-                        if (ok) onLoginSuccess() else message = SupabaseClient.lastAuthError ?: "Sign in failed. Check your email and password."
+                        val ok = runCatching { SupabaseClient.signIn(email.trim(), password) }.getOrDefault(false)
+                        if (ok) {
+                            onLoginSuccess()
+                        } else {
+                            submitting = false
+                            message = SupabaseClient.lastAuthError?.takeIf { it.isNotBlank() }
+                                ?: "Sign in failed. Check your email and password."
+                        }
                     }
                 },
                 enabled = !submitting && email.isNotBlank() && password.isNotBlank(),

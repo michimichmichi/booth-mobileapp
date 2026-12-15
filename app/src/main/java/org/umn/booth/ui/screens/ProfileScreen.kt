@@ -139,39 +139,51 @@ fun ProfileScreen(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
         if (uri != null) {
-            val candidate = runCatching {
-                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
-            }.getOrNull()
-            if (candidate == null) {
-                profileMessage = "That image could not be opened."
-            } else if (displayedProfileBitmap == null) {
+            if (displayedProfileBitmap == null) {
                 profileMessage = "A registered profile photo is required before changing it."
             } else {
                 isCheckingPhoto = true
-                profileMessage = "Checking the new photo…"
+                profileMessage = "Checking the new photo..."
                 scope.launch {
-                    val comparison = withContext(Dispatchers.Default) {
-                        org.umn.booth.data.ai.FaceMatchEngine.compareFaces(displayedProfileBitmap, candidate)
-                    }
-                    if (!comparison.isMatch) {
-                        isCheckingPhoto = false
-                        profileMessage = "Photo not changed. The face does not match your registered profile."
-                    } else {
-                        val imageUrl = SupabaseClient.uploadProfileImage(userEmail, candidate)
-                        if (imageUrl != null && SupabaseClient.saveProfileAvatar(imageUrl)) {
-                            displayedProfileBitmap = candidate
-                            onProfilePhotoUpdated(candidate)
-                            profileMessage = "Profile photo updated after face matching."
-                        } else {
-                            profileMessage = "Face matched, but the photo could not be saved."
+                    try {
+                        val candidate = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                                var sample = 1
+                                while (bounds.outWidth / sample > 1024 || bounds.outHeight / sample > 1024) sample *= 2
+                                val options = BitmapFactory.Options().apply { inSampleSize = sample }
+                                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+                            }.getOrNull()
                         }
+                        if (candidate == null) {
+                            profileMessage = "That image could not be opened."
+                            return@launch
+                        }
+                        val comparison = withContext(Dispatchers.Default) {
+                            org.umn.booth.data.ai.FaceMatchEngine.compareFaces(displayedProfileBitmap, candidate)
+                        }
+                        if (!comparison.isMatch) {
+                            profileMessage = "Photo not changed. The face does not match your registered profile."
+                        } else {
+                            val imageUrl = withContext(Dispatchers.IO) {
+                                SupabaseClient.uploadProfileImage(userEmail, candidate)
+                            }
+                            if (imageUrl != null && SupabaseClient.saveProfileAvatar(imageUrl)) {
+                                displayedProfileBitmap = candidate
+                                onProfilePhotoUpdated(candidate)
+                                profileMessage = "Profile photo updated after face matching."
+                            } else {
+                                profileMessage = "Face matched, but the photo could not be saved."
+                            }
+                        }
+                    } finally {
                         isCheckingPhoto = false
                     }
                 }
             }
         }
     }
-
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
