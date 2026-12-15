@@ -14,6 +14,7 @@ import io.ktor.http.contentType
 import org.json.JSONArray
 import org.json.JSONObject
 import org.umn.booth.data.model.ReservationTicket
+import org.umn.booth.data.model.isValidEmail
 import org.umn.booth.data.model.TableMember
 import org.umn.booth.data.model.TableSession
 import org.umn.booth.data.model.MenuItem
@@ -84,15 +85,10 @@ object SupabaseClient {
 
     suspend fun updateCurrentProfile(fullName: String, email: String): Boolean {
         val userId = currentUserId() ?: return false
-        if (!isConfigured() || fullName.isBlank() || email.isBlank()) return false
+        val trimmedEmail = email.trim()
+        if (!isConfigured() || fullName.isBlank() || !isValidEmail(trimmedEmail)) return false
         return try {
-            val authResponse = httpClient.patch("$supabaseUrl/auth/v1/user") {
-                header("apikey", supabaseAnonKey)
-                header("Authorization", "Bearer ${bearerToken()}")
-                contentType(ContentType.Application.Json)
-                setBody(JSONObject().put("email", email.trim()).toString())
-            }
-            if (authResponse.status.value !in 200..299) return false
+            val originalEmail = getCurrentProfile()?.second?.takeIf { it.isNotBlank() }
             val response = httpClient.patch("$supabaseUrl/rest/v1/profiles?id=eq.$userId") {
                 header("apikey", supabaseAnonKey)
                 header("Authorization", "Bearer ${bearerToken()}")
@@ -100,11 +96,33 @@ object SupabaseClient {
                 contentType(ContentType.Application.Json)
                 setBody(JSONObject().apply {
                     put("full_name", fullName.trim())
-                    put("email", email.trim())
+                    put("email", trimmedEmail)
                 }.toString())
             }
-            if (response.status.value !in 200..299) false
-            else JSONArray(response.bodyAsText()).length() > 0
+            val profileSaved = response.status.value in 200..299 && JSONArray(response.bodyAsText()).length() > 0
+            if (!profileSaved) return false
+            if (originalEmail == null || !originalEmail.equals(trimmedEmail, ignoreCase = true)) {
+                val authResponse = httpClient.patch("$supabaseUrl/auth/v1/user") {
+                    header("apikey", supabaseAnonKey)
+                    header("Authorization", "Bearer ${bearerToken()}")
+                    contentType(ContentType.Application.Json)
+                    setBody(JSONObject().put("email", trimmedEmail).toString())
+                }
+                if (authResponse.status.value !in 200..299) {
+                    // Best-effort rollback so profile and auth email do not diverge.
+                    if (originalEmail != null) {
+                        httpClient.patch("$supabaseUrl/rest/v1/profiles?id=eq.$userId") {
+                            header("apikey", supabaseAnonKey)
+                            header("Authorization", "Bearer ${bearerToken()}")
+                            header("Prefer", "return=minimal")
+                            contentType(ContentType.Application.Json)
+                            setBody(JSONObject().put("email", originalEmail).toString())
+                        }
+                    }
+                    return false
+                }
+            }
+            true
         } catch (_: Exception) { false }
     }
 

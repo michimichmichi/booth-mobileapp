@@ -549,6 +549,10 @@ fun ProfileScreen(
                 Button(
                     onClick = {
                         if (editName.isBlank() || editEmail.isBlank()) return@Button
+                        if (!org.umn.booth.data.model.isValidEmail(editEmail)) {
+                            profileMessage = "Enter a valid email address."
+                            return@Button
+                        }
                         isSavingAccount = true
                         scope.launch {
                             val saved = SupabaseClient.updateCurrentProfile(editName.trim(), editEmail.trim())
