@@ -112,6 +112,21 @@ fun BoothNavGraph(
         }
     }
 
+    fun navigateBottomTab(route: String) {
+        if (navController.currentDestination?.route == route) return
+        if (route == Screen.Explore.route) {
+            navController.navigate(route) {
+                popUpTo(0) { inclusive = true }
+                launchSingleTop = true
+            }
+        } else {
+            navController.navigate(route) {
+                popUpTo(Screen.Explore.route) { inclusive = false }
+                launchSingleTop = true
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
         SupabaseClient.refreshSession()
         repository.syncPendingChanges()
@@ -336,19 +351,19 @@ fun BoothNavGraph(
                 },
                 onJoinTableWithCode = { code ->
                     pendingInviteCode = code
-                    navController.navigate(Screen.Community.route)
+                    navigateBottomTab(Screen.Community.route)
                 },
                 onReservationsClick = {
-                    navController.navigate(Screen.ReservationPass.route)
+                    navigateBottomTab(Screen.ReservationPass.route)
                 },
                 onCommunityClick = {
-                    navController.navigate(Screen.Community.route)
+                    navigateBottomTab(Screen.Community.route)
                 },
                 onFriendsClick = {
-                    navController.navigate(Screen.Friends.route)
+                    navigateBottomTab(Screen.Friends.route)
                 },
                 onProfileClick = {
-                    navController.navigate(Screen.Profile.route)
+                    navigateBottomTab(Screen.Profile.route)
                 }
             )
         }
@@ -367,16 +382,16 @@ fun BoothNavGraph(
                     navController.navigate(Screen.FloorPlan.createRoute(id))
                 },
                 onReservationsClick = {
-                    navController.navigate(Screen.ReservationPass.route)
+                    navigateBottomTab(Screen.ReservationPass.route)
                 },
                 onCommunityClick = {
-                    navController.navigate(Screen.Community.route)
+                    navigateBottomTab(Screen.Community.route)
                 },
                 onFriendsClick = {
-                    navController.navigate(Screen.Friends.route)
+                    navigateBottomTab(Screen.Friends.route)
                 },
                 onProfileClick = {
-                    navController.navigate(Screen.Profile.route)
+                    navigateBottomTab(Screen.Profile.route)
                 }
             )
         }
@@ -431,7 +446,7 @@ fun BoothNavGraph(
                 amount = amount,
                 itemsSummary = itemsSummary,
                 onNavigateBack = { navController.popBackStack() },
-                onPaymentSuccess = { navController.navigate(Screen.ReservationPass.route) }
+                onPaymentSuccess = { navigateBottomTab(Screen.ReservationPass.route) }
             )
         }
 
@@ -441,25 +456,17 @@ fun BoothNavGraph(
                 onFinishSession = {
                     navController.navigate(Screen.ReviewFeedback.route)
                 },
-                onExploreClick = {
-                    navController.navigate(Screen.Explore.route) {
-                        popUpTo(Screen.ReservationPass.route) { inclusive = true }
-                    }
-                },
-                onCommunityClick = { navController.navigate(Screen.Community.route) },
-                onFriendsClick = { navController.navigate(Screen.Friends.route) },
-                onProfileClick = { navController.navigate(Screen.Profile.route) }
+                onExploreClick = { navigateBottomTab(Screen.Explore.route) },
+                onCommunityClick = { navigateBottomTab(Screen.Community.route) },
+                onFriendsClick = { navigateBottomTab(Screen.Friends.route) },
+                onProfileClick = { navigateBottomTab(Screen.Profile.route) }
             )
         }
 
         composable(Screen.ReviewFeedback.route) {
             ReviewFeedbackScreen(
                 onNavigateBack = { navController.popBackStack() },
-                onSubmitSuccess = {
-                    navController.navigate(Screen.Explore.route) {
-                        popUpTo(Screen.Explore.route) { inclusive = true }
-                    }
-                }
+                onSubmitSuccess = { navigateBottomTab(Screen.Explore.route) }
             )
         }
 
@@ -468,10 +475,10 @@ fun BoothNavGraph(
                 userInitials = registeredUserInitials,
                 userEmail = registeredUserEmail,
                 initialInviteCode = pendingInviteCode,
-                onExploreClick = { navController.navigate(Screen.Explore.route) },
-                onReservationsClick = { navController.navigate(Screen.ReservationPass.route) },
-                onFriendsClick = { navController.navigate(Screen.Friends.route) },
-                onProfileClick = { navController.navigate(Screen.Profile.route) },
+                onExploreClick = { navigateBottomTab(Screen.Explore.route) },
+                onReservationsClick = { navigateBottomTab(Screen.ReservationPass.route) },
+                onFriendsClick = { navigateBottomTab(Screen.Friends.route) },
+                onProfileClick = { navigateBottomTab(Screen.Profile.route) },
                 onCommunityTableClick = { venueId ->
                     navController.navigate(Screen.FloorPlan.createRoute(venueId))
                 }
@@ -482,10 +489,10 @@ fun BoothNavGraph(
             FriendsScreen(
                 userInitials = registeredUserInitials,
                 userEmail = registeredUserEmail,
-                onExploreClick = { navController.navigate(Screen.Explore.route) },
-                onReservationsClick = { navController.navigate(Screen.ReservationPass.route) },
-                onCommunityClick = { navController.navigate(Screen.Community.route) },
-                onProfileClick = { navController.navigate(Screen.Profile.route) }
+                onExploreClick = { navigateBottomTab(Screen.Explore.route) },
+                onReservationsClick = { navigateBottomTab(Screen.ReservationPass.route) },
+                onCommunityClick = { navigateBottomTab(Screen.Community.route) },
+                onProfileClick = { navigateBottomTab(Screen.Profile.route) }
             )
         }
 
@@ -497,10 +504,10 @@ fun BoothNavGraph(
                 profileBitmap = userProfileBitmap,
                 darkTheme = darkTheme,
                 onDarkThemeChange = onDarkThemeChange,
-                onExploreClick = { navController.navigate(Screen.Explore.route) },
-                onReservationsClick = { navController.navigate(Screen.ReservationPass.route) },
-                onCommunityClick = { navController.navigate(Screen.Community.route) },
-                onFriendsClick = { navController.navigate(Screen.Friends.route) },
+                onExploreClick = { navigateBottomTab(Screen.Explore.route) },
+                onReservationsClick = { navigateBottomTab(Screen.ReservationPass.route) },
+                onCommunityClick = { navigateBottomTab(Screen.Community.route) },
+                onFriendsClick = { navigateBottomTab(Screen.Friends.route) },
                 onAccountUpdated = { name, email ->
                     registeredUserName = name
                     registeredUserEmail = email
