@@ -107,7 +107,8 @@ data class ReservationTicket(
     val itemsSummary: String,
     val status: String = "ACTIVE",
     val userId: String? = null,
-    val venueId: String? = null
+    val venueId: String? = null,
+    val createdAtMillis: Long? = null
 )
 
 data class CommunityCircle(

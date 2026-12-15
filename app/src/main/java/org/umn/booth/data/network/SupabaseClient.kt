@@ -780,7 +780,10 @@ object SupabaseClient {
                             itemsSummary = row.optString("items_summary"),
                             status = row.optString("status", "ACTIVE"),
                             userId = row.optString("owner_id").takeIf { it.isNotBlank() },
-                            venueId = row.optString("venue_id").takeIf { it.isNotBlank() }
+                            venueId = row.optString("venue_id").takeIf { it.isNotBlank() },
+                            createdAtMillis = nullableString(row, "created_at")?.let { raw ->
+                                runCatching { java.time.OffsetDateTime.parse(raw).toInstant().toEpochMilli() }.getOrNull()
+                            }
                         )
                     )
                 }

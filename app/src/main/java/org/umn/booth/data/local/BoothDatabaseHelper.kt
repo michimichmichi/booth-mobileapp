@@ -450,6 +450,10 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
 
     fun insertOrUpdateReservation(ticket: ReservationTicket, syncStatus: String = "SYNCED", status: String = ticket.status) {
         val db = writableDatabase
+        val existingCreatedAt = db.rawQuery(
+            "SELECT created_at FROM $TABLE_RESERVATIONS WHERE ticket_code = ? LIMIT 1",
+            arrayOf(ticket.ticketCode)
+        ).use { cursor -> if (cursor.moveToFirst()) cursor.getLong(0) else null }
         val cv = ContentValues().apply {
             put("id", ticket.ticketCode)
             put("ticket_code", ticket.ticketCode)
@@ -464,7 +468,7 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
             put("venue_id", ticket.venueId)
             put("sync_status", syncStatus)
             put("status", status)
-            put("created_at", System.currentTimeMillis())
+            put("created_at", ticket.createdAtMillis ?: existingCreatedAt ?: System.currentTimeMillis())
         }
         db.insertWithOnConflict(TABLE_RESERVATIONS, null, cv, SQLiteDatabase.CONFLICT_REPLACE)
     }
