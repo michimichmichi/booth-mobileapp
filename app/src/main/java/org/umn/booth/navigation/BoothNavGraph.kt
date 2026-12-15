@@ -541,7 +541,9 @@ fun BoothNavGraph(
             MerchantLoginScreen(
                 onNavigateBack = { navigateBackToAuth() },
                 onLoginSuccess = { venueId ->
-                    navController.navigate(Screen.MerchantDashboard.createRoute(venueId))
+                    navController.navigate(Screen.MerchantDashboard.createRoute(venueId)) {
+                        popUpTo(0) { inclusive = true }
+                    }
                 }
             )
         }

@@ -204,50 +204,58 @@ fun MerchantLoginScreen(
 
             Button(
                 onClick = {
+                    if (isSubmitting) return@Button
+                    isSubmitting = true
+                    formMessage = null
+                    val signup = isSignUp
                     scope.launch {
-                        isSubmitting = true
-                        formMessage = null
-                        if (emailInput.isBlank() || passwordInput.length < 6 || (isSignUp && fullNameInput.isBlank())) {
-                            isSubmitting = false
-                            formMessage = "Enter your name, a valid email, and a password of at least 6 characters."
-                            return@launch
-                        }
-                        val valid = if (isSignUp) {
-                            SupabaseClient.signUp(emailInput, passwordInput, fullNameInput, "")
-                        } else {
-                            SupabaseClient.signIn(emailInput, passwordInput)
-                        }
-                        isSubmitting = false
-                        if (valid) {
-                            if (!SupabaseClient.isAuthenticated()) {
-                                isSubmitting = false
-                                formMessage = "Account created. Check your email to verify it, then sign in."
-                                isSignUp = false
+                        try {
+                            val email = emailInput.trim()
+                            val emailValid = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$").matches(email)
+                            if (!emailValid || passwordInput.length < 6 || passwordInput.isBlank() || (signup && fullNameInput.isBlank())) {
+                                formMessage = "Enter your name, a valid email, and a password of at least 6 characters."
                                 return@launch
                             }
-                            val accountVenueId = if (isSignUp) {
-                                SupabaseClient.linkMerchantVenueForEmail(emailInput)
-                                    ?: SupabaseClient.createMerchantVenue(fullNameInput)
-                                    ?: ""
+                            // Do not reuse an unrelated customer session for a merchant sign-in/sign-up.
+                            SupabaseClient.signOut()
+                            val valid = if (signup) {
+                                SupabaseClient.signUp(email, passwordInput, fullNameInput, "")
                             } else {
-                                // Signing in never claims or creates a branch. Only a
-                                // previously provisioned merchant account may enter the dashboard.
-                                SupabaseClient.getLinkedMerchantVenue() ?: ""
+                                SupabaseClient.signIn(email, passwordInput)
                             }
-                            if (accountVenueId.isNotBlank()) {
-                                onLoginSuccess(accountVenueId)
+                            if (valid) {
+                                if (!SupabaseClient.isAuthenticated()) {
+                                    formMessage = "Account created. Check your email to verify it, then sign in."
+                                    isSignUp = false
+                                    return@launch
+                                }
+                                val accountVenueId = if (signup) {
+                                    SupabaseClient.linkMerchantVenueForEmail(email)
+                                        ?: SupabaseClient.createMerchantVenue(fullNameInput)
+                                        ?: ""
+                                } else {
+                                    // Signing in never claims or creates a branch. Only a
+                                    // previously provisioned merchant account may enter the dashboard.
+                                    SupabaseClient.getLinkedMerchantVenue() ?: ""
+                                }
+                                if (accountVenueId.isNotBlank()) {
+                                    onLoginSuccess(accountVenueId)
+                                } else {
+                                    SupabaseClient.signOut()
+                                    formMessage = if (signup) "No unassigned branch is available yet." else "This account has no branch assigned yet."
+                                }
                             } else {
-                                formMessage = if (isSignUp) "No unassigned branch is available yet." else "This account has no branch assigned yet."
+                                val authError = SupabaseClient.lastAuthError.orEmpty()
+                                if (signup && (authError.contains("rate", ignoreCase = true) || authError.contains("too many", ignoreCase = true) || authError.contains("exceeded", ignoreCase = true))) {
+                                    isSignUp = false
+                                    formMessage = "Signup email limit reached. Try signing in with this email, or wait before creating another account."
+                                } else {
+                                    formMessage = authError.takeIf { it.isNotBlank() }
+                                        ?: if (signup) "Could not create the account. Check the details and try again." else "Sign in failed. Check your email and password."
+                                }
                             }
-                        } else {
-                            val authError = SupabaseClient.lastAuthError.orEmpty()
-                            if (isSignUp && (authError.contains("rate", ignoreCase = true) || authError.contains("too many", ignoreCase = true) || authError.contains("exceeded", ignoreCase = true))) {
-                                isSignUp = false
-                                formMessage = "Signup email limit reached. Try signing in with this email, or wait before creating another account."
-                            } else {
-                                formMessage = authError.takeIf { it.isNotBlank() }
-                                    ?: if (isSignUp) "Could not create the account. Check the details and try again." else "Sign in failed. Check your email and password."
-                            }
+                        } finally {
+                            isSubmitting = false
                         }
                     }
                 },
@@ -276,7 +284,7 @@ fun MerchantLoginScreen(
                 fontSize = 13.sp,
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
-                    .clickable {
+                    .clickable(enabled = !isSubmitting) {
                         isSignUp = !isSignUp
                         formMessage = null
                     }
