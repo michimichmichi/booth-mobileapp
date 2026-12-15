@@ -75,11 +75,13 @@ fun OsmMapView(
         factory = { mapView },
         modifier = modifier,
         update = { view ->
+            val nextTitle = currentTitle ?: ""
+            if (marker.title != nextTitle) marker.title = nextTitle
             val targetMoved = !applied.hasFocus || applied.latitude != latitude || applied.longitude != longitude
             if (targetMoved) {
                 val point = GeoPoint(latitude, longitude)
                 marker.position = point
-                marker.title = currentTitle ?: ""
+                marker.title = nextTitle
                 view.controller.setCenter(point)
                 applied.latitude = latitude
                 applied.longitude = longitude

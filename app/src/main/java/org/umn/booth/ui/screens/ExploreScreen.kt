@@ -479,11 +479,25 @@ fun ExploreScreen(
                 }
             }
 
-            items(filteredVenues) { venue ->
-                VenueCard(
-                    venue = venue,
-                    onBookClick = { onVenueClick(venue.id) }
-                )
+            when {
+                uiState.isLoading && filteredVenues.isEmpty() -> item {
+                    Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                }
+                filteredVenues.isEmpty() -> item {
+                    Text(
+                        text = if (!uiState.isOnline) "You are offline and no venues are cached yet." else "No venues match your search.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(24.dp)
+                    )
+                }
+                else -> items(filteredVenues) { venue ->
+                    VenueCard(
+                        venue = venue,
+                        onBookClick = { onVenueClick(venue.id) }
+                    )
+                }
             }
         }
     }
@@ -658,7 +672,7 @@ private fun VenueCard(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Tables Open",
+                            text = if (venue.activeBoothsCount > 0) "Tables Open" else "No open tables",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,

@@ -17,7 +17,7 @@ import org.umn.booth.data.repository.BoothRepository
 data class VenueDetailUiState(
     val venue: Venue? = null,
     val openTables: List<TableSession> = emptyList(),
-    val isLoading: Boolean = false
+    val isLoading: Boolean = true
 )
 
 class VenueDetailViewModel(application: Application) : AndroidViewModel(application) {

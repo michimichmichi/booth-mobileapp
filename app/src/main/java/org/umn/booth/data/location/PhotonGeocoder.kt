@@ -217,16 +217,17 @@ private fun parsePhotonFeatures(features: JSONArray, limit: Int): List<PhotonPla
         if (coords.length() < 2) continue
         val lng = coords.optDouble(0, Double.NaN)
         val lat = coords.optDouble(1, Double.NaN)
-        if (lat.isNaN() || lng.isNaN()) continue
+        if (!LocationHelper.isValidCoordinatePair(lat, lng)) continue
 
-        val name = props.optString("name").trim()
-        val street = listOf(props.optString("street").trim(), props.optString("housenumber").trim())
+        fun clean(key: String): String = props.optString(key).trim().takeIf { it != "null" } ?: ""
+        val name = clean("name")
+        val street = listOf(clean("street"), clean("housenumber"))
             .filter { it.isNotBlank() }
             .joinToString(" ")
-        val district = props.optString("district").trim()
-        val city = props.optString("city").trim()
-        val state = props.optString("state").trim()
-        val postcode = props.optString("postcode").trim()
+        val district = clean("district")
+        val city = clean("city")
+        val state = clean("state")
+        val postcode = clean("postcode")
 
         val label = listOf(name, street, district, city).firstOrNull { it.isNotBlank() } ?: continue
         val parts = mutableListOf<String>()
@@ -247,8 +248,9 @@ internal fun parseNominatimPlaces(body: String, limit: Int = 5): List<PhotonPlac
             val obj = array.optJSONObject(i) ?: continue
             val lat = obj.optString("lat").toDoubleOrNull() ?: continue
             val lon = obj.optString("lon").toDoubleOrNull() ?: continue
-            val display = obj.optString("display_name").trim()
-            val name = obj.optString("name").trim()
+            if (!LocationHelper.isValidCoordinatePair(lat, lon)) continue
+            val display = obj.optString("display_name").trim().takeIf { it != "null" } ?: ""
+            val name = obj.optString("name").trim().takeIf { it != "null" } ?: ""
             val label = name.ifBlank { display.substringBefore(",").trim() }
             if (label.isBlank()) continue
             places.add(PhotonPlace(label = label, address = display.ifBlank { label }, latitude = lat, longitude = lon))

@@ -445,6 +445,12 @@ fun VenueDetailScreen(
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         Surface(
+                            modifier = Modifier.clickable {
+                                val query = android.net.Uri.encode("${venue.name}, ${venue.address}")
+                                runCatching {
+                                    context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("geo:0,0?q=$query")))
+                                }
+                            },
                             shape = RoundedCornerShape(8.dp),
                             color = MaterialTheme.colorScheme.primaryContainer
                         ) {

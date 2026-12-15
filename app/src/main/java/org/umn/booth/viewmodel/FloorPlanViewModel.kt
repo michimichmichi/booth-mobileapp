@@ -26,7 +26,7 @@ import java.util.Locale
 import java.util.UUID
 
 data class FloorPlanUiState(
-    val isLoading: Boolean = false,
+    val isLoading: Boolean = true,
     val session: TableSession? = null,
     val venue: Venue? = null,
     val availableSessions: List<TableSession> = emptyList(),
