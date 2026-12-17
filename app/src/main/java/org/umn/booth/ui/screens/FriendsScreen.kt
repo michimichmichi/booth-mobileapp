@@ -2,7 +2,6 @@ package org.umn.booth.ui.screens
 
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -92,6 +91,7 @@ fun FriendsScreen(
     var pendingInvitations by remember { mutableStateOf<List<TableInvitation>>(emptyList()) }
     var inviteTableSession by remember { mutableStateOf<TableSession?>(null) }
     var inviteTableVenueName by remember { mutableStateOf("") }
+    var inviteFriendId by remember { mutableStateOf<String?>(null) }
     val friends = remember { mutableStateListOf<String>() }
     var profiles by remember { mutableStateOf<Map<String, Pair<String, String>>>(emptyMap()) }
 
@@ -355,6 +355,7 @@ fun FriendsScreen(
                                 } else {
                                     tableInviteCode = ""
                                     tableInviteError = null
+                                    inviteFriendId = id
                                     inviteFriendName = name
                                 }
                             },
@@ -373,11 +374,11 @@ fun FriendsScreen(
 
     inviteFriendName?.let { friendName ->
         AlertDialog(
-            onDismissRequest = { inviteFriendName = null },
+            onDismissRequest = { inviteFriendName = null; inviteFriendId = null },
             title = { Text("Invite $friendName") },
             text = {
                 Column {
-                    Text("Enter the table invite code you want to share with this friend.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Enter the table invite code. BOOTH will send the invitation directly to $friendName.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
                         value = tableInviteCode,
@@ -403,15 +404,28 @@ fun FriendsScreen(
                                 try {
                                     when {
                                         !repository.isOnline() -> tableInviteError = "You are offline. Connect to check the table code."
-                                        repository.getCommunityByInviteCode(code) == null -> tableInviteError = "That table code was not found. Check the code and try again."
-                                        else -> {
-                                            val shareText = "Join my BOOTH table with code $code"
-                                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                                type = "text/plain"
-                                                putExtra(Intent.EXTRA_TEXT, shareText)
-                                            }
-                                            context.startActivity(Intent.createChooser(shareIntent, "Invite $friendName to a table"))
+                                inviteFriendId == null -> tableInviteError = "Select a friend first."
+                                else -> {
+                                    val community = repository.getCommunityByInviteCode(code)
+                                    val table = community?.tableSessionId?.let { repository.getTableSessionById(it) }
+                                    when {
+                                        community == null || table == null -> tableInviteError = "That table code was not found. Check the code and try again."
+                                        table.hostUserId != org.umn.booth.data.network.SupabaseClient.currentUserId() -> tableInviteError = "Only the table host can send this invitation."
+                                        repository.createTableInvitation(
+                                            inviteeId = inviteFriendId.orEmpty(),
+                                            tableSessionId = table.id,
+                                            venueId = table.venueId,
+                                            venueName = community.venueName,
+                                            tableLabel = "${table.tableNumber} • ${table.locationArea}",
+                                            hostName = userName.ifBlank { table.hostName },
+                                            hostInitials = userInitials
+                                        ) -> {
+                                            message = "Invitation sent to $friendName. They can accept it in Friends."
                                             inviteFriendName = null
+                                            inviteFriendId = null
+                                        }
+                                        else -> tableInviteError = "Could not send the invitation."
+                                    }
                                         }
                                     }
                                 } finally {
@@ -421,10 +435,10 @@ fun FriendsScreen(
                         }
                     },
                     enabled = tableInviteCode.isNotBlank() && !isValidatingTableInvite
-                ) { Text(if (isValidatingTableInvite) "Checking…" else "Share invite") }
+                ) { Text(if (isValidatingTableInvite) "Sending…" else "Send invitation") }
             },
             dismissButton = {
-                TextButton(onClick = { inviteFriendName = null }) { Text("Cancel") }
+                TextButton(onClick = { inviteFriendName = null; inviteFriendId = null }) { Text("Cancel") }
             }
         )
     }
