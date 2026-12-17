@@ -24,6 +24,15 @@ data class Venue(
     val tableCategories: List<String> = emptyList()
 )
 
+enum class MerchantBusinessType(val storageValue: String, val label: String) {
+    RESTAURANT("RESTAURANT", "Restaurant or café"),
+    SPORTS("SPORTS", "Sports venue")
+}
+
+fun isMerchantSetupComplete(venue: Venue): Boolean =
+    venue.name.isNotBlank() && venue.category.isNotBlank() && venue.address.isNotBlank() &&
+        venue.operatingHours.isNotBlank() && venue.priceRange.isNotBlank()
+
 data class TableMember(
     val name: String,
     val initials: String,

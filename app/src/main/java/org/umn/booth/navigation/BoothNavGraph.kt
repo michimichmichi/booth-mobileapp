@@ -42,6 +42,7 @@ import org.umn.booth.ui.screens.FriendsScreen
 import org.umn.booth.ui.screens.FloorPlanScreen
 import org.umn.booth.ui.screens.MerchantDashboardScreen
 import org.umn.booth.ui.screens.MerchantLoginScreen
+import org.umn.booth.ui.screens.MerchantSetupScreen
 import org.umn.booth.ui.screens.PreOrderScreen
 import org.umn.booth.ui.screens.ProfilePictureScreen
 import org.umn.booth.ui.screens.PaymentScreen
@@ -55,6 +56,7 @@ import org.umn.booth.ui.screens.UserRole
 import org.umn.booth.ui.screens.VenueDetailScreen
 import org.umn.booth.data.network.SupabaseClient
 import org.umn.booth.data.repository.BoothRepository
+import org.umn.booth.data.model.isMerchantSetupComplete
 
 sealed class Screen(val route: String) {
     data object Splash : Screen("splash")
@@ -83,6 +85,9 @@ sealed class Screen(val route: String) {
     data object Friends : Screen("friends")
     data object Profile : Screen("profile")
     data object MerchantLogin : Screen("merchant_login")
+    data object MerchantSetup : Screen("merchant_setup/{venueId}") {
+        fun createRoute(venueId: String) = "merchant_setup/$venueId"
+    }
     data object MerchantDashboard : Screen("merchant_dashboard/{venueId}") {
         fun createRoute(venueId: String) = "merchant_dashboard/$venueId"
     }
@@ -152,6 +157,15 @@ fun BoothNavGraph(
         }
     }
 
+    fun openMerchantVenue(venueId: String) {
+        scope.launch {
+            repository.getVenues()
+            val setupComplete = repository.getVenueById(venueId)?.let(::isMerchantSetupComplete) == true
+            val route = if (setupComplete) Screen.MerchantDashboard.createRoute(venueId) else Screen.MerchantSetup.createRoute(venueId)
+            navController.navigate(route) { popUpTo(0) { inclusive = true } }
+        }
+    }
+
     LaunchedEffect(Unit) {
         sessionRefresh.complete(SupabaseClient.refreshSession())
         repository.syncPendingChanges()
@@ -186,8 +200,16 @@ fun BoothNavGraph(
                         val nextRoute = if (SupabaseClient.isAuthenticated()) {
                             val avatar = SupabaseClient.getCurrentProfileAvatarUrl()
                             val merchantVenue = SupabaseClient.getLinkedMerchantVenue()
+                            val merchantSetupComplete = merchantVenue?.let {
+                                repository.getVenues()
+                                repository.getVenueById(it)?.let(::isMerchantSetupComplete) == true
+                            } == true
                             when {
-                                merchantVenue != null -> Screen.MerchantDashboard.createRoute(merchantVenue)
+                                merchantVenue != null -> if (merchantSetupComplete) {
+                                    Screen.MerchantDashboard.createRoute(merchantVenue)
+                                } else {
+                                    Screen.MerchantSetup.createRoute(merchantVenue)
+                                }
                                 !avatar.isNullOrBlank() && SupabaseClient.getCurrentProfileFaceVerified() != true -> {
                                     if (userProfileBitmap == null) {
                                         session.userProfileBitmap = SupabaseClient.downloadImageBitmap(avatar)
@@ -594,8 +616,22 @@ fun BoothNavGraph(
             MerchantLoginScreen(
                 onNavigateBack = { navigateBackToAuth() },
                 onLoginSuccess = { venueId ->
+                    openMerchantVenue(venueId)
+                }
+            )
+        }
+
+        composable(
+            route = Screen.MerchantSetup.route,
+            arguments = listOf(navArgument("venueId") { type = NavType.StringType })
+        ) { backStackEntry ->
+            val venueId = backStackEntry.arguments?.getString("venueId").orEmpty()
+            MerchantSetupScreen(
+                venueId = venueId,
+                onBack = { SupabaseClient.signOut(); navigateBackToAuth() },
+                onSetupComplete = {
                     navController.navigate(Screen.MerchantDashboard.createRoute(venueId)) {
-                        popUpTo(0) { inclusive = true }
+                        popUpTo(Screen.MerchantSetup.route) { inclusive = true }
                     }
                 }
             )

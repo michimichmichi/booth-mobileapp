@@ -17,6 +17,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.umn.booth.data.model.ReservationTicket
 import org.umn.booth.data.model.isValidEmail
+import org.umn.booth.data.model.MerchantBusinessType
 import org.umn.booth.data.model.TableMember
 import org.umn.booth.data.model.TableSession
 import org.umn.booth.data.model.MenuItem
@@ -48,6 +49,11 @@ data class SupabaseVenueDto(
     val isVerifiedPartner: Boolean = false,
     val latitude: Double = 0.0,
     val longitude: Double = 0.0
+)
+
+data class MerchantAccountInfo(
+    val venueId: String,
+    val businessType: MerchantBusinessType
 )
 
 object SupabaseClient {
@@ -232,12 +238,16 @@ object SupabaseClient {
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { null }
     }
 
-    suspend fun createMerchantVenue(name: String): String? {
+    suspend fun createMerchantVenue(name: String, businessType: String = MerchantBusinessType.RESTAURANT.storageValue): String? {
         if (!isConfigured() || !isAuthenticated() || name.isBlank()) return null
         return try {
             val response = httpClient.post("$supabaseUrl/rest/v1/rpc/create_merchant_venue") {
                 header("apikey", supabaseAnonKey); header("Authorization", "Bearer ${bearerToken()}")
-                contentType(ContentType.Application.Json); setBody(JSONObject().put("venue_name", name.trim()).toString())
+                contentType(ContentType.Application.Json)
+                setBody(JSONObject().apply {
+                    put("venue_name", name.trim())
+                    put("venue_business_type", businessType)
+                }.toString())
             }
             if (response.status.value !in 200..299) null else response.bodyAsText().trim().trim('"').takeIf { it.isNotBlank() && it != "null" }
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { null }
@@ -256,15 +266,26 @@ object SupabaseClient {
     }
 
     suspend fun getLinkedMerchantVenue(): String? {
+        return getLinkedMerchantAccount()?.venueId
+    }
+
+    suspend fun getLinkedMerchantAccount(): MerchantAccountInfo? {
         val userId = authPrefs?.getString("user_id", null) ?: return null
         if (!isConfigured()) return null
         return try {
-            val response = httpClient.get("$supabaseUrl/rest/v1/merchant_accounts?user_id=eq.$userId&select=venue_id&limit=1") {
+            val response = httpClient.get("$supabaseUrl/rest/v1/merchant_accounts?user_id=eq.$userId&select=venue_id,business_type&limit=1") {
                 header("apikey", supabaseAnonKey); header("Authorization", "Bearer ${bearerToken()}")
             }
             if (response.status.value !in 200..299) return null
             val rows = JSONArray(response.bodyAsText())
-            if (rows.length() == 0) null else nullableString(rows.getJSONObject(0), "venue_id")
+            if (rows.length() == 0) return null
+            val row = rows.getJSONObject(0)
+            val rawType = row.optString("business_type", MerchantBusinessType.RESTAURANT.storageValue)
+            MerchantAccountInfo(
+                venueId = row.optString("venue_id"),
+                businessType = MerchantBusinessType.entries.firstOrNull { it.storageValue == rawType }
+                    ?: MerchantBusinessType.RESTAURANT
+            )
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { null }
     }
 

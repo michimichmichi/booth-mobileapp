@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -62,6 +63,7 @@ import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
 import org.umn.booth.data.repository.BoothRepository
 import org.umn.booth.data.network.SupabaseClient
+import org.umn.booth.data.model.MerchantBusinessType
 import org.umn.booth.ui.theme.BoothPrimary
 import org.umn.booth.ui.theme.BoothSuccess
 
@@ -82,6 +84,7 @@ fun MerchantLoginScreen(
     var emailInput by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var passwordInput by remember { mutableStateOf("") }
     var fullNameInput by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var businessType by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(MerchantBusinessType.RESTAURANT.storageValue) }
     var isSignUp by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var isSubmitting by remember { mutableStateOf(false) }
     var formMessage by remember { mutableStateOf<String?>(null) }
@@ -175,6 +178,23 @@ fun MerchantLoginScreen(
                     singleLine = true
                 )
                 Spacer(modifier = Modifier.height(10.dp))
+                Text("Business type", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    MerchantBusinessType.entries.forEach { option ->
+                        val selected = businessType == option.storageValue
+                        OutlinedButton(
+                            onClick = { businessType = option.storageValue },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                                contentColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                            ),
+                            border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
+                        ) { Text(if (option == MerchantBusinessType.SPORTS) "Sports venue" else "Restaurant / café", fontSize = 12.sp) }
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
             }
 
             OutlinedTextField(
@@ -231,8 +251,7 @@ fun MerchantLoginScreen(
                                     return@launch
                                 }
                                 val accountVenueId = if (signup) {
-                                    SupabaseClient.linkMerchantVenueForEmail(email)
-                                        ?: SupabaseClient.createMerchantVenue(fullNameInput)
+                                    SupabaseClient.createMerchantVenue(fullNameInput, businessType)
                                         ?: ""
                                 } else {
                                     // Signing in never claims or creates a branch. Only a

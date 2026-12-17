@@ -268,6 +268,7 @@ create table if not exists public.community_members (
 create table if not exists public.merchant_accounts (
   user_id uuid primary key references auth.users(id) on delete cascade,
   venue_id text not null references public.venues(id) on delete cascade,
+  business_type text not null default 'RESTAURANT' check (business_type in ('RESTAURANT', 'SPORTS')),
   role text not null default 'manager',
   created_at timestamptz not null default now()
 );
@@ -369,7 +370,7 @@ begin
 end;
 $$;
 
-create or replace function public.create_merchant_venue(venue_name text)
+create or replace function public.create_merchant_venue(venue_name text, venue_business_type text default 'RESTAURANT')
 returns text
 language plpgsql
 security definer
@@ -383,8 +384,8 @@ begin
   insert into public.venues (id, name, category, address, operating_hours, price_range, amenities, is_verified_partner)
   values (new_id, trim(venue_name), '', '', '', '', '[]'::jsonb, false)
   on conflict (id) do nothing;
-  insert into public.merchant_accounts (user_id, venue_id, role)
-  values (auth.uid(), new_id, 'manager')
+  insert into public.merchant_accounts (user_id, venue_id, business_type, role)
+  values (auth.uid(), new_id, case when venue_business_type = 'SPORTS' then 'SPORTS' else 'RESTAURANT' end, 'manager')
   on conflict (user_id) do update set venue_id = excluded.venue_id;
   return new_id;
 end;
@@ -588,7 +589,7 @@ grant select, insert on public.friendships to authenticated;
 grant select on public.merchant_accounts to authenticated;
 grant select, insert, delete on public.community_members to authenticated;
 grant execute on function public.claim_next_merchant_venue() to authenticated;
-grant execute on function public.create_merchant_venue(text) to authenticated;
+grant execute on function public.create_merchant_venue(text, text) to authenticated;
 grant execute on function public.book_table_session(text, integer, text, text) to authenticated;
 
 -- Add real venue records through the dashboard or your own admin tool.
