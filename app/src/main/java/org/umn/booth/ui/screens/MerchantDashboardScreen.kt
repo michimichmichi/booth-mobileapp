@@ -110,7 +110,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import java.util.Locale
 import java.util.UUID
 
-private val MERCHANT_PLACE_CATEGORIES = listOf("Cafe", "Restaurant", "Badminton", "Padel", "Tennis")
+private val MERCHANT_PLACE_CATEGORIES = listOf("Cafe", "Restaurant", "Badminton", "Padel", "Tennis", "Sports venue")
 private val MENU_CATEGORIES = listOf("Food", "Drinks", "Dessert", "Bakery", "Equipment", "Other")
 private val VENUE_PRICE_BUCKETS = listOf("Rp 0 - 50k", "Rp 50k - 100k", "Rp 100k - 200k", "Rp 200k+")
 
@@ -131,7 +131,9 @@ fun MerchantDashboardScreen(
     onNavigateBack: () -> Unit,
     onSwitchToCustomer: () -> Unit,
     onSwitchBranch: () -> Unit = onNavigateBack,
-    onLogout: () -> Unit = onNavigateBack
+    onLogout: () -> Unit = onNavigateBack,
+    setupMode: Boolean = false,
+    onSetupComplete: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val repository = remember { BoothRepository(context) }
@@ -154,7 +156,7 @@ fun MerchantDashboardScreen(
     var draftMenuImageBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var draftVenueImageBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var showTableEditor by remember { mutableStateOf(false) }
-    var showProfileEditor by remember { mutableStateOf(false) }
+    var showProfileEditor by remember(setupMode) { mutableStateOf(setupMode) }
     var isLoading by remember { mutableStateOf(true) }
     var isSavingTable by remember { mutableStateOf(false) }
     var isSavingMenu by remember { mutableStateOf(false) }
@@ -242,12 +244,15 @@ fun MerchantDashboardScreen(
     }
 
     BackHandler(enabled = showProfileEditor && venue != null && !showTableEditor && !showMenuEditor) {
-        if (!isSavingProfile) showProfileEditor = false
+        if (!isSavingProfile) {
+            if (setupMode) onLogout() else showProfileEditor = false
+        }
     }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
+            if (setupMode) return@Scaffold
             NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 8.dp) {
                 val navItems = listOf(
                     Triple("Floor Plan", Icons.Default.GridOn, 1),
@@ -1130,7 +1135,7 @@ fun MerchantDashboardScreen(
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
-                        onClick = { if (!isSavingProfile) showProfileEditor = false },
+                        onClick = { if (!isSavingProfile) { if (setupMode) onLogout() else showProfileEditor = false } },
                         enabled = !isSavingProfile,
                         modifier = Modifier.weight(1f)
                     ) { Text("Cancel") }
@@ -1145,15 +1150,18 @@ fun MerchantDashboardScreen(
                         } else current.imageUrl
                         val edited = current.copy(
                             name = name.trim(), category = category.trim(), address = address.trim(),
-                            operatingHours = hours.trim(), priceRange = priceRange.trim(),
+                            operatingHours = if (hoursValid) formatOperatingHours(normalizedOpening!!, normalizedClosing!!) else hours.trim(),
+                            priceRange = priceRange.trim(),
                             latitude = latitude.toDoubleOrNull() ?: current.latitude,
                             longitude = longitude.toDoubleOrNull() ?: current.longitude,
                             imageUrl = imageUrl
                         )
                         val saved = repository.updateVenueProfile(edited)
                         scanMessage = if (saved) "Venue profile saved" else "Could not save venue profile"
-                        if (saved) venue = edited
-                        showProfileEditor = false
+                        if (saved) {
+                            venue = edited
+                            if (setupMode) onSetupComplete() else showProfileEditor = false
+                        }
                     }
                     }, enabled = !isSavingProfile && name.isNotBlank() && category.isNotBlank() && address.isNotBlank() && hasValidCoordinates && hoursValid && priceRange.isNotBlank() && !priceRange.trim().equals("Set your price range", ignoreCase = true), modifier = Modifier.weight(1f)) { Text("Save") }
                 }

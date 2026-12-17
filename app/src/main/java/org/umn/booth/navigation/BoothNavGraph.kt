@@ -42,7 +42,6 @@ import org.umn.booth.ui.screens.FriendsScreen
 import org.umn.booth.ui.screens.FloorPlanScreen
 import org.umn.booth.ui.screens.MerchantDashboardScreen
 import org.umn.booth.ui.screens.MerchantLoginScreen
-import org.umn.booth.ui.screens.MerchantSetupScreen
 import org.umn.booth.ui.screens.PreOrderScreen
 import org.umn.booth.ui.screens.ProfilePictureScreen
 import org.umn.booth.ui.screens.PaymentScreen
@@ -626,9 +625,13 @@ fun BoothNavGraph(
             arguments = listOf(navArgument("venueId") { type = NavType.StringType })
         ) { backStackEntry ->
             val venueId = backStackEntry.arguments?.getString("venueId").orEmpty()
-            MerchantSetupScreen(
+            MerchantDashboardScreen(
                 venueId = venueId,
-                onBack = { SupabaseClient.signOut(); navigateBackToAuth() },
+                onNavigateBack = { SupabaseClient.signOut(); navigateBackToAuth() },
+                onSwitchToCustomer = { SupabaseClient.signOut(); navigateBackToAuth() },
+                onSwitchBranch = { SupabaseClient.signOut(); navigateBackToAuth() },
+                onLogout = { SupabaseClient.signOut(); navigateBackToAuth() },
+                setupMode = true,
                 onSetupComplete = {
                     navController.navigate(Screen.MerchantDashboard.createRoute(venueId)) {
                         popUpTo(Screen.MerchantSetup.route) { inclusive = true }
