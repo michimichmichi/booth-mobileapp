@@ -110,7 +110,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import java.util.Locale
 import java.util.UUID
 
-private val MERCHANT_PLACE_CATEGORIES = listOf("Cafe", "Restaurant", "Badminton", "Padel", "Tennis", "Sports venue")
+private val MERCHANT_PLACE_CATEGORIES = listOf("Cafe", "Restaurant", "Games lounge", "Badminton", "Padel", "Tennis", "Sports venue")
 private val MENU_CATEGORIES = listOf("Food", "Drinks", "Dessert", "Bakery", "Equipment", "Other")
 private val VENUE_PRICE_BUCKETS = listOf("Rp 0 - 50k", "Rp 50k - 100k", "Rp 100k - 200k", "Rp 200k+")
 

@@ -24,7 +24,7 @@ data class ExploreUiState(
     val filteredVenues: List<Venue> = emptyList(),
     val searchQuery: String = "",
     val selectedCategory: String = "All Places",
-    val availableCategories: List<String> = listOf("All Places", "Cafe", "Restaurant", "Badminton", "Padel", "Tennis"),
+    val availableCategories: List<String> = listOf("All Places", "Cafe", "Restaurant", "Games lounge", "Badminton", "Padel", "Tennis"),
     val isLoading: Boolean = false,
     val isOnline: Boolean = true,
     val userLocation: UserLocation = LocationHelper.defaultLocation(),
@@ -267,6 +267,7 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
                 "All Places" -> true
                 "Cafe" -> venue.category.contains("cafe", ignoreCase = true) || venue.category.contains("coffee", ignoreCase = true)
                 "Restaurant" -> venue.category.contains("restaurant", ignoreCase = true)
+                "Games lounge" -> listOf("game", "board", "mahjong").any { venue.category.contains(it, ignoreCase = true) }
                 "Badminton" -> venue.category.contains("badminton", ignoreCase = true)
                 "Padel" -> venue.category.contains("padel", ignoreCase = true)
                 "Tennis" -> venue.category.contains("tennis", ignoreCase = true)
@@ -284,6 +285,6 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun categoriesFor(venues: List<Venue>): List<String> {
-        return listOf("All Places", "Cafe", "Restaurant", "Badminton", "Padel", "Tennis")
+        return listOf("All Places", "Cafe", "Restaurant", "Games lounge", "Badminton", "Padel", "Tennis")
     }
 }
