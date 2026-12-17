@@ -52,6 +52,7 @@ import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
 import org.umn.booth.data.model.mergeReservationSummary
 import org.umn.booth.data.repository.BoothRepository
+import org.umn.booth.data.repository.PendingBookingStore
 
 @Composable
 fun PaymentScreen(
@@ -73,7 +74,7 @@ fun PaymentScreen(
 
     LaunchedEffect(tableId) {
         try {
-            activeTicket = repository.getActiveReservation()
+            activeTicket = repository.getActiveReservation() ?: PendingBookingStore.current?.ticket
             tableNumber = repository.getTableSessionById(tableId)?.tableNumber?.takeIf { it.isNotBlank() }
         } finally {
             loadingTicket = false
@@ -116,21 +117,30 @@ fun PaymentScreen(
                         isProcessing = true
                         scope.launch {
                             try {
-                                val ticket = activeTicket ?: repository.getActiveReservation()
+                                val ticket = activeTicket ?: repository.getActiveReservation() ?: PendingBookingStore.current?.ticket
                                 if (ticket == null) {
                                     paymentError = "No active reservation was found for this payment."
                                 } else {
                                     paymentError = null
                                     val finalTotal = ticket.totalAmount + amount
                                     val finalSummary = mergeReservationSummary(ticket.itemsSummary, amount, itemsSummary)
-                                    repository.markReservationPaid(ticket.ticketCode, finalTotal, finalSummary)
-                                    onPaymentSuccess()
-                                repository.getTableSessionById(tableId)?.let { session ->
-                                    if (session.isSport) {
-                                        val seatNumber = ticket.assignedSeat.filter(Char::isDigit).toIntOrNull()
-                                        if (seatNumber != null) repository.markSportsSeatPaid(tableId, seatNumber)
+                                    val committed = if (PendingBookingStore.current != null) {
+                                        PendingBookingStore.commit(repository, ticket.copy(totalAmount = finalTotal, itemsSummary = finalSummary))
+                                    } else {
+                                        true
                                     }
-                                }
+                                    if (!committed) {
+                                        paymentError = "The reservation could not be confirmed. Nothing was charged."
+                                    } else {
+                                        repository.markReservationPaid(ticket.ticketCode, finalTotal, finalSummary)
+                                        repository.getTableSessionById(tableId)?.let { session ->
+                                            if (session.isSport) {
+                                                val seatNumber = ticket.assignedSeat.filter(Char::isDigit).toIntOrNull()
+                                                if (seatNumber != null) repository.markSportsSeatPaid(tableId, seatNumber)
+                                            }
+                                        }
+                                        onPaymentSuccess()
+                                    }
                             }
                             } finally {
                                 isProcessing = false

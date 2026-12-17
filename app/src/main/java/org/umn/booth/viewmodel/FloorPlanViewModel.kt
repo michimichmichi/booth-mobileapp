@@ -6,11 +6,9 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.umn.booth.data.model.MenuItem
 import org.umn.booth.data.model.ReservationTicket
 import org.umn.booth.data.model.TableSession
@@ -19,6 +17,8 @@ import org.umn.booth.data.model.capacity
 import org.umn.booth.data.model.firstFreeSeat
 import org.umn.booth.data.model.isSportCategory
 import org.umn.booth.data.repository.BoothRepository
+import org.umn.booth.data.repository.PendingBooking
+import org.umn.booth.data.repository.PendingBookingStore
 import org.umn.booth.data.network.SupabaseClient
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -150,6 +150,10 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 _uiState.update { it.copy(isSubmitting = false) }
                 return@launch
             }
+            if (currentSession.hostUserId == SupabaseClient.currentUserId()) {
+                _uiState.update { it.copy(isSubmitting = false, errorMessage = "You are already hosting this session. Invite others to join instead.") }
+                return@launch
+            }
             val sportSession = currentSession.isSport || isSportCategory(venue.category)
             val requestedLimit = sportPlayerLimit ?: currentSession.playerLimit
             val effectiveSportLimit = if (sportSession && requestedLimit > 0) {
@@ -169,69 +173,38 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
             // globally unique when it is later uploaded to the reservations table.
             val code = "BTH-${UUID.randomUUID().toString().replace("-", "").take(12).uppercase(Locale.US)}"
 
-            // 1. Update the actual table session in SQLite & memory:
-            var displaySession = withContext(NonCancellable) {
-                var booked = repository.bookSeat(
-                    sessionId = currentSession.id,
-                    seatNumber = selectedSeatNumber,
-                    guestName = guestName,
-                    guestInitials = guestInitials,
-                    hostUserId = SupabaseClient.currentUserId()
-                )
-                if (booked == null) {
-                    _uiState.update {
-                        it.copy(
-                            isSubmitting = false,
-                            errorMessage = "Could not book this seat. Check your connection or choose another seat."
-                        )
-                    }
-                    return@withContext null
-                }
-                // Update sports settings after booking so the first booker is already the host
-                // and the Supabase row update passes the host/merchant RLS policy.
-                if (sportSession && effectiveSportLimit > 0 &&
-                    (currentSession.playerLimit != effectiveSportLimit || !currentSession.isSport)
-                ) {
-                    repository.updateSportsSettings(currentSession.id, effectiveSportLimit, currentSession.courtPrice)
-                    booked = booked.copy(isSport = true, playerLimit = effectiveSportLimit)
-                }
-                if (tableCategories.isNotEmpty()) {
-                    repository.updateTableTags(currentSession.id, (currentSession.tags + tableCategories).distinct())
-                    booked = booked.copy(tags = (currentSession.tags + tableCategories).distinct())
-                }
-
-                // 2. Build the real item summary
-                val itemsList = mutableListOf<String>()
-                state.menuItems.filter { (state.quantities[it.id] ?: 0) > 0 }.forEach { item ->
-                    itemsList.add("${state.quantities[item.id]}x ${item.name}")
-                }
-                val summary = if (itemsList.isNotEmpty()) itemsList.joinToString(", ") else "Seat booking (no pre-order)"
-
-                val playersAfterJoin = if (sportSession) currentSession.filledSeats + 1 else 0
-                val courtShare = if (sportSession && currentSession.courtPrice > 0 && playersAfterJoin > 0) {
-                    if (currentSession.pricingMode == "PER_PERSON") currentSession.courtPrice
-                else(currentSession.courtPrice + playersAfterJoin - 1) / playersAfterJoin
-                } else 0
-                val ticket = ReservationTicket(
-                    ticketCode = code,
-                    venueName = vName,
-                    areaName = "$tNum • $area",
-                    arrivalTime = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(Date()),
-                    assignedSeat = "Seat #$selectedSeatNumber",
-                    isPaid = false,
-                    // Payment is intentionally out of scope for this campus build. Never invent a
-                    // seat price when the customer did not order a menu item.
-                    totalAmount = state.subtotal + courtShare,
-                    itemsSummary = if (courtShare > 0) "$summary · Court share Rp ${String.format("%,d", courtShare).replace(',', '.')}" else summary,
-                    userId = SupabaseClient.currentUserId(),
-                    venueId = state.venue?.id ?: currentSession.venueId
-                )
-
-                // 3. Save ticket to local SQLite and sync with Supabase
-                repository.submitReservation(ticket)
-                booked
-            } ?: return@launch
-            _uiState.update { it.copy(session = displaySession, isSubmitting = false) }
+            val itemsList = state.menuItems.filter { (state.quantities[it.id] ?: 0) > 0 }
+                .map { "${state.quantities[it.id]}x ${it.name}" }
+            val summary = if (itemsList.isNotEmpty()) itemsList.joinToString(", ") else "Seat booking (no pre-order)"
+            // A per-court charge is paid once by the host to the venue. Other players do not
+            // transfer money to the host; per-person pricing charges each player directly.
+            val courtCharge = if (sportSession && currentSession.courtPrice > 0) {
+                if (currentSession.pricingMode == "PER_PERSON" || currentSession.hostUserId == null) currentSession.courtPrice else 0
+            } else 0
+            val ticket = ReservationTicket(
+                ticketCode = code,
+                venueName = vName,
+                areaName = "$tNum • $area",
+                arrivalTime = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(Date()),
+                assignedSeat = "Seat #$selectedSeatNumber",
+                isPaid = false,
+                totalAmount = state.subtotal + courtCharge,
+                itemsSummary = if (courtCharge > 0) "$summary · Court booking Rp ${String.format("%,d", courtCharge).replace(',', '.')}" else summary,
+                userId = SupabaseClient.currentUserId(),
+                venueId = state.venue?.id ?: currentSession.venueId
+            )
+            PendingBookingStore.current = PendingBooking(
+                sessionId = currentSession.id,
+                seatNumber = selectedSeatNumber,
+                guestName = guestName,
+                guestInitials = guestInitials,
+                hostUserId = SupabaseClient.currentUserId(),
+                isSport = sportSession,
+                sportPlayerLimit = effectiveSportLimit,
+                tableCategories = tableCategories,
+                ticket = ticket
+            )
+            _uiState.update { it.copy(isSubmitting = false) }
             if (isActive) onSuccess(code)
         }
     }

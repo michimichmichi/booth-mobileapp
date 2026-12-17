@@ -197,7 +197,7 @@ fun FloorPlanScreen(
                                     ) { onProceedToPreOrder(currentSession.id) }
                                 }
                             },
-                            enabled = !uiState.isSubmitting,
+                            enabled = !uiState.isSubmitting && !isCurrentUserHost,
                             modifier = Modifier.height(40.dp),
                             shape = RoundedCornerShape(10.dp),
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp),
@@ -487,7 +487,7 @@ fun FloorPlanScreen(
                         Spacer(modifier = Modifier.height(16.dp))
 
                         // Visual Round Table Diagram with Seats
-                        Box(
+                        BoxWithConstraints(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(170.dp)
@@ -495,9 +495,16 @@ fun FloorPlanScreen(
                                 .background(MaterialTheme.colorScheme.background),
                             contentAlignment = Alignment.Center
                         ) {
+                            val seatCount = capacityFor(currentSession)
+                            val seatSize = if (seatCount > 8) 30.dp else 42.dp
+                            val radiusX = (maxWidth / 2 - seatSize).coerceAtLeast(0.dp)
+                            val radiusY = (maxHeight / 2 - seatSize).coerceAtLeast(0.dp)
+                            val centerX = maxWidth / 2 - seatSize / 2
+                            val centerY = maxHeight / 2 - seatSize / 2
                             // Center Table
                             Box(
                                 modifier = Modifier
+                                    .align(Alignment.Center)
                                     .size(90.dp)
                                     .clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.primaryContainer)
@@ -510,25 +517,18 @@ fun FloorPlanScreen(
                                 }
                             }
 
-                            val seatCount = capacityFor(currentSession)
-                            // Seats arranged around the table
-                            val seatPositions = listOf(
-                                Alignment.TopCenter,
-                                Alignment.CenterEnd,
-                                Alignment.BottomCenter,
-                                Alignment.CenterStart
-                            )
-
                             (1..seatCount).forEach { seatNum ->
                                 val member = currentSession.members.getOrNull(seatNum - 1)
                                 val isOccupied = member != null
                                 val isSelectedByMe = selectedSeatNumber == seatNum
+                                val angle = (-90.0 + 360.0 * (seatNum - 1) / seatCount) * PI / 180.0
+                                val x = centerX + radiusX * cos(angle).toFloat()
+                                val y = centerY + radiusY * sin(angle).toFloat()
 
                                 Box(
                                     modifier = Modifier
-                                        .align(seatPositions[(seatNum - 1) % seatPositions.size])
-                                        .padding(10.dp)
-                                        .size(42.dp)
+                                        .offset(x = x, y = y)
+                                        .size(seatSize)
                                         .clip(CircleShape)
                                         .background(
                                             when {
@@ -546,7 +546,7 @@ fun FloorPlanScreen(
                                             },
                                             shape = CircleShape
                                         )
-                                        .clickable(enabled = !uiState.isSubmitting) {
+                                        .clickable(enabled = !uiState.isSubmitting && !isCurrentUserHost) {
                                             if (!isOccupied) {
                                                 viewModel.selectSeat(seatNum)
                                             }
@@ -575,7 +575,6 @@ fun FloorPlanScreen(
                                             color = BoothSuccess
                                         )
                                     }
-                                }
                                 }
                             }
                         }
@@ -608,7 +607,7 @@ fun FloorPlanScreen(
                                 Surface(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clickable(enabled = !isOccupied) {
+                                        .clickable(enabled = !isOccupied && !isCurrentUserHost) {
                                             viewModel.selectSeat(seatNum)
                                         },
                                     shape = RoundedCornerShape(10.dp),
@@ -641,6 +640,7 @@ fun FloorPlanScreen(
                                     repeat(4 - seatRow.size) {
                                         Spacer(modifier = Modifier.weight(1f))
                                     }
+                                }
                                 }
                                 }
                             }
