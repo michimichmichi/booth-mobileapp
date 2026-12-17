@@ -725,7 +725,6 @@ fun MerchantDashboardScreen(
         var tableName by remember(showTableEditor) { mutableStateOf("") }
         var location by remember(showTableEditor) { mutableStateOf("") }
         var capacity by remember(showTableEditor) { mutableStateOf("") }
-        var purpose by remember(showTableEditor) { mutableStateOf("") }
         var courtPrice by remember(showTableEditor) { mutableStateOf("") }
         var availabilityStart by remember(showTableEditor) { mutableStateOf("") }
         var availabilityEnd by remember(showTableEditor) { mutableStateOf("") }
@@ -735,10 +734,9 @@ fun MerchantDashboardScreen(
             title = { Text("Add floor-plan space") },
             text = {
                 Column(modifier = Modifier.imePadding().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(tableName, { tableName = it }, label = { Text("Name or number") }, singleLine = true)
+                    OutlinedTextField(tableName, { tableName = it }, label = { Text(if (isSportVenue) "Court name or number" else "Table name or number") }, singleLine = true)
                     OutlinedTextField(location, { location = it }, label = { Text("Area / location") }, placeholder = { Text("e.g. Main floor") }, singleLine = true)
                     OutlinedTextField(capacity, { capacity = it.filter(Char::isDigit) }, label = { Text("Capacity") }, placeholder = { Text("e.g. 4") }, singleLine = true)
-                    OutlinedTextField(purpose, { purpose = it }, label = { Text("What is this space for?") }, singleLine = true)
                     if (isSportVenue) {
                         Box {
                             OutlinedButton(onClick = { pricingModeExpanded = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp)) {
@@ -767,9 +765,9 @@ fun MerchantDashboardScreen(
                     val newSession = TableSession(
                         id = "tbl-${venueId.take(5)}-${UUID.randomUUID().toString().take(8)}",
                         venueId = venueId,
-                        tableNumber = tableName.trim().ifBlank { "Table ${tables.size + 1}" },
+                        tableNumber = tableName.trim().ifBlank { "${if (isSportVenue) "Court" else "Table"} ${tables.size + 1}" },
                         locationArea = location.trim().ifBlank { "Main floor" },
-                        title = purpose.trim().ifBlank { "Table" },
+                        title = if (isSportVenue) "Court" else "Table",
                         circleType = "Available",
                         hostName = "",
                         hostRole = "Waiting for first booker",
@@ -859,15 +857,28 @@ fun MerchantDashboardScreen(
                     val bitmap = draftMenuImageBitmap
                     val editing = editingMenu
                     scope.launch {
-                        val imageUrl = if (draftMenuImageBitmap != null) {
-                            org.umn.booth.data.network.SupabaseClient.uploadBusinessImage(
-                                "menu-images", "$venueId/menu-${editingMenu?.id ?: UUID.randomUUID()}", draftMenuImageBitmap!!
-                            ) ?: draftMenuImageUrl
-                        } else draftMenuImageUrl
-                        val item = MenuItem(editingMenu?.id ?: "menu-${UUID.randomUUID()}", name.trim(), category.trim(), description.trim(), price.toIntOrNull() ?: 0, org.umn.booth.R.drawable.ic_launcher_foreground, venueId, imageUrl)
-                        if (editingMenu == null) repository.saveMenuItem(item) else repository.updateMenuItem(item)
-                        showMenuEditor = false
-                        refreshData()
+                        try {
+                            val imageUrl = if (bitmap != null) {
+                                org.umn.booth.data.network.SupabaseClient.uploadBusinessImage(
+                                    "menu-images", "$venueId/menu-${editing?.id ?: UUID.randomUUID()}", bitmap
+                                ) ?: run {
+                                    menuEditorError = "Menu image upload failed. Check your connection and try again."
+                                    return@launch
+                                }
+                            } else draftMenuImageUrl
+                            val item = MenuItem(editing?.id ?: "menu-${UUID.randomUUID()}", name.trim(), category.trim(), description.trim(), price.toIntOrNull() ?: 0, org.umn.booth.R.drawable.ic_launcher_foreground, venueId, imageUrl)
+                            val saved = if (editing == null) repository.saveMenuItem(item) else repository.updateMenuItem(item)
+                            if (saved) {
+                                showMenuEditor = false
+                                refreshData()
+                            } else {
+                                menuEditorError = "Menu item could not be saved. Check your connection and try again."
+                            }
+                        } catch (error: Exception) {
+                            menuEditorError = error.message ?: "Menu item could not be saved."
+                        } finally {
+                            isSavingMenu = false
+                        }
                     }
                 }, enabled = !isSavingMenu && name.isNotBlank() && category.isNotBlank() && (price.toIntOrNull() ?: -1) >= 0) { Text("Save") }
             },
@@ -881,7 +892,6 @@ fun MerchantDashboardScreen(
         var category by remember(showProfileEditor, current.id) { mutableStateOf(current.category) }
         var categoryMenuExpanded by remember(showProfileEditor, current.id) { mutableStateOf(false) }
         var address by remember(showProfileEditor, current.id) { mutableStateOf(current.address) }
-        var hours by remember(showProfileEditor, current.id) { mutableStateOf(current.operatingHours) }
         val parsedHours = remember(showProfileEditor, current.id) { parseOperatingHours(current.operatingHours) }
         var openingHour by remember(showProfileEditor, current.id) { mutableStateOf(parsedHours.first) }
         var closingHour by remember(showProfileEditor, current.id) { mutableStateOf(parsedHours.second) }
@@ -1058,8 +1068,6 @@ fun MerchantDashboardScreen(
                         )
                     }
                     locationMessage?.let { Text(it, fontSize = 11.sp, color = if (it.startsWith("Location found")) BoothSuccess else MaterialTheme.colorScheme.error) }
-                    OutlinedTextField(hours, { hours = it }, label = { Text("Operating hours") }, singleLine = true)
-                    OutlinedTextField(priceRange, { priceRange = it }, label = { Text("Price range") }, singleLine = true)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             openingHour,
@@ -1150,7 +1158,7 @@ fun MerchantDashboardScreen(
                         } else current.imageUrl
                         val edited = current.copy(
                             name = name.trim(), category = category.trim(), address = address.trim(),
-                            operatingHours = if (hoursValid) formatOperatingHours(normalizedOpening!!, normalizedClosing!!) else hours.trim(),
+                            operatingHours = formatOperatingHours(normalizedOpening!!, normalizedClosing!!),
                             priceRange = priceRange.trim(),
                             latitude = latitude.toDoubleOrNull() ?: current.latitude,
                             longitude = longitude.toDoubleOrNull() ?: current.longitude,

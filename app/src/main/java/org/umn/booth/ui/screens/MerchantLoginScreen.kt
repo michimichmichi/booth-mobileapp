@@ -200,7 +200,7 @@ fun MerchantLoginScreen(
             OutlinedTextField(
                 value = emailInput,
                 onValueChange = { emailInput = it },
-                label = { Text("Manager / Cashier Email") },
+                label = { Text("Merchant email") },
                 leadingIcon = { Icon(Icons.Default.Email, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),

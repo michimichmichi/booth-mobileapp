@@ -63,6 +63,7 @@ dependencies {
     // Coil (Asynchronous Image Loading)
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+    implementation("com.google.mlkit:face-detection:16.1.7")
     implementation("com.google.zxing:core:3.5.3")
     implementation("org.osmdroid:osmdroid-android:6.1.20")
 
