@@ -98,8 +98,14 @@ fun FriendsScreen(
     suspend fun reloadFriends() {
         friends.clear()
         friends.addAll(repository.getFriendUserIds())
-        profiles = repository.getFriendProfiles()
-        pendingInvitations = repository.getPendingTableInvitations()
+        val loadedProfiles = repository.getFriendProfiles()
+        profiles = loadedProfiles
+        pendingInvitations = repository.getPendingTableInvitations().map { invitation ->
+            val inviterProfile = loadedProfiles[invitation.inviterId]
+            val profileName = inviterProfile?.first?.trim().orEmpty()
+            val profileEmail = inviterProfile?.second?.substringBefore("@")?.trim().orEmpty()
+            invitation.copy(hostName = profileName.ifBlank { profileEmail }.ifBlank { invitation.hostName })
+        }
     }
 
     LaunchedEffect(Unit) { reloadFriends() }
