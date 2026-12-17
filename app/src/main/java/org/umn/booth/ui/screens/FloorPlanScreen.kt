@@ -82,6 +82,7 @@ fun FloorPlanScreen(
     userName: String = "Guest",
     onNavigateBack: () -> Unit,
     onProceedToPreOrder: (String) -> Unit,
+    onInviteFriends: (String) -> Unit = {},
     viewModel: FloorPlanViewModel = viewModel()
 ) {
     LaunchedEffect(venueId) {
@@ -140,6 +141,12 @@ fun FloorPlanScreen(
                         .padding(horizontal = 16.dp, vertical = 12.dp)
                 ) {
                     if (isCurrentUserHost) {
+                        Button(
+                            onClick = { onInviteFriends(currentSession.id) },
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                        ) {
+                            Text("Invite friends to this table")
+                        }
                         OutlinedButton(
                             onClick = { viewModel.endHostedSession(onNavigateBack) },
                             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)

@@ -186,3 +186,17 @@ data class CommunityCircle(
     val nextSession: String
 )
 
+data class TableInvitation(
+    val id: String,
+    val inviterId: String,
+    val inviteeId: String,
+    val tableSessionId: String,
+    val venueId: String,
+    val venueName: String,
+    val tableLabel: String,
+    val hostName: String,
+    val hostInitials: String,
+    val status: String = "PENDING",
+    val createdAt: String = ""
+)
+

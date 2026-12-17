@@ -22,6 +22,7 @@ import org.umn.booth.data.model.TableMember
 import org.umn.booth.data.model.TableSession
 import org.umn.booth.data.model.MenuItem
 import org.umn.booth.data.model.CommunityCircle
+import org.umn.booth.data.model.TableInvitation
 import org.umn.booth.R
 import org.umn.booth.BuildConfig
 import android.graphics.Bitmap
@@ -772,6 +773,91 @@ object SupabaseClient {
                 }
             }
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { emptyMap() }
+    }
+
+    suspend fun createTableInvitation(
+        inviteeId: String,
+        tableSessionId: String,
+        venueId: String,
+        venueName: String,
+        tableLabel: String,
+        hostName: String,
+        hostInitials: String
+    ): Boolean {
+        val inviterId = currentUserId() ?: return false
+        if (!isConfigured() || inviteeId.isBlank() || tableSessionId.isBlank()) return false
+        return try {
+            val body = JSONObject().apply {
+                put("inviter_id", inviterId)
+                put("invitee_id", inviteeId)
+                put("table_session_id", tableSessionId)
+                put("venue_id", venueId)
+                put("venue_name", venueName)
+                put("table_label", tableLabel)
+                put("host_name", hostName)
+                put("host_initials", hostInitials)
+                put("status", "PENDING")
+            }
+            val response = httpClient.post("$supabaseUrl/rest/v1/table_invitations") {
+                header("apikey", supabaseAnonKey)
+                header("Authorization", "Bearer ${bearerToken()}")
+                header("Prefer", "resolution=ignore-duplicates,return=minimal")
+                contentType(ContentType.Application.Json)
+                setBody(body.toString())
+            }
+            response.status.value in 200..299
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { false }
+    }
+
+    suspend fun getPendingTableInvitations(): List<TableInvitation> {
+        val userId = currentUserId() ?: return emptyList()
+        if (!isConfigured()) return emptyList()
+        return try {
+            val response = httpClient.get(
+                "$supabaseUrl/rest/v1/table_invitations?invitee_id=eq.$userId&status=eq.PENDING&select=*&order=created_at.desc"
+            ) {
+                header("apikey", supabaseAnonKey)
+                header("Authorization", "Bearer ${bearerToken()}")
+            }
+            if (response.status.value !in 200..299) return emptyList()
+            val rows = JSONArray(response.bodyAsText())
+            buildList {
+                for (index in 0 until rows.length()) {
+                    val row = rows.getJSONObject(index)
+                    add(TableInvitation(
+                        id = row.optString("id"),
+                        inviterId = row.optString("inviter_id"),
+                        inviteeId = row.optString("invitee_id"),
+                        tableSessionId = row.optString("table_session_id"),
+                        venueId = row.optString("venue_id"),
+                        venueName = row.optString("venue_name"),
+                        tableLabel = row.optString("table_label"),
+                        hostName = row.optString("host_name"),
+                        hostInitials = row.optString("host_initials"),
+                        status = row.optString("status", "PENDING"),
+                        createdAt = row.optString("created_at")
+                    ))
+                }
+            }
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { emptyList() }
+    }
+
+    suspend fun respondToTableInvitation(invitationId: String, accepted: Boolean): Boolean {
+        val userId = currentUserId() ?: return false
+        if (!isConfigured() || invitationId.isBlank()) return false
+        return try {
+            val response = httpClient.patch("$supabaseUrl/rest/v1/table_invitations?id=eq.${Uri.encode(invitationId)}&invitee_id=eq.$userId&status=eq.PENDING") {
+                header("apikey", supabaseAnonKey)
+                header("Authorization", "Bearer ${bearerToken()}")
+                header("Prefer", "return=minimal")
+                contentType(ContentType.Application.Json)
+                setBody(JSONObject().apply {
+                    put("status", if (accepted) "ACCEPTED" else "DECLINED")
+                    put("responded_at", java.time.Instant.now().toString())
+                }.toString())
+            }
+            response.status.value in 200..299
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { false }
     }
 
     suspend fun createReservation(ticket: ReservationTicket): Boolean {

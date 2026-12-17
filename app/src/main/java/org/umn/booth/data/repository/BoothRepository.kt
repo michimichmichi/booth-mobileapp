@@ -17,6 +17,7 @@ import org.umn.booth.data.model.withoutPlaceholderFields
 import org.umn.booth.data.model.capacity
 import org.umn.booth.data.model.memberAtSeat
 import org.umn.booth.data.model.CommunityCircle
+import org.umn.booth.data.model.TableInvitation
 import org.umn.booth.data.model.MenuItem
 import org.umn.booth.data.network.SupabaseClient
 import org.umn.booth.R
@@ -93,6 +94,26 @@ class BoothRepository(context: Context) {
 
     suspend fun getFriendProfiles(): Map<String, Pair<String, String>> = withContext(Dispatchers.IO) {
         SupabaseClient.getFriendProfiles()
+    }
+
+    suspend fun createTableInvitation(
+        inviteeId: String,
+        tableSessionId: String,
+        venueId: String,
+        venueName: String,
+        tableLabel: String,
+        hostName: String,
+        hostInitials: String
+    ): Boolean = withContext(Dispatchers.IO) {
+        SupabaseClient.createTableInvitation(inviteeId, tableSessionId, venueId, venueName, tableLabel, hostName, hostInitials)
+    }
+
+    suspend fun getPendingTableInvitations(): List<TableInvitation> = withContext(Dispatchers.IO) {
+        SupabaseClient.getPendingTableInvitations()
+    }
+
+    suspend fun respondToTableInvitation(invitationId: String, accepted: Boolean): Boolean = withContext(Dispatchers.IO) {
+        SupabaseClient.respondToTableInvitation(invitationId, accepted)
     }
 
     suspend fun checkInReservation(ticketCode: String, venueId: String? = null): Boolean = withContext(Dispatchers.IO) {

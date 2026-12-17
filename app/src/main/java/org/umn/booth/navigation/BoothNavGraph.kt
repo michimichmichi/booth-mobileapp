@@ -106,6 +106,7 @@ fun BoothNavGraph(
     var registeredUserEmail by remember { mutableStateOf("") }
     val userProfileBitmap = session.userProfileBitmap
     var pendingInviteCode by remember { mutableStateOf("") }
+    var pendingFriendTableSessionId by remember { mutableStateOf<String?>(null) }
     var pendingSignupName by rememberSaveable { mutableStateOf("") }
     var pendingSignupEmail by rememberSaveable { mutableStateOf("") }
     var pendingSignupPhone by rememberSaveable { mutableStateOf("") }
@@ -490,6 +491,10 @@ fun BoothNavGraph(
                 onNavigateBack = { navController.popBackStack() },
                 onProceedToPreOrder = { tableId ->
                     navController.navigate(Screen.PreOrder.createRoute(tableId))
+                },
+                onInviteFriends = { tableSessionId ->
+                    pendingFriendTableSessionId = tableSessionId
+                    navigateBottomTab(Screen.Friends.route)
                 }
             )
         }
@@ -569,11 +574,17 @@ fun BoothNavGraph(
         composable(Screen.Friends.route) {
             FriendsScreen(
                 userInitials = registeredUserInitials,
+                userName = registeredUserName,
                 userEmail = registeredUserEmail,
                 onExploreClick = { navigateBottomTab(Screen.Explore.route) },
                 onReservationsClick = { navigateBottomTab(Screen.ReservationPass.route) },
                 onCommunityClick = { navigateBottomTab(Screen.Community.route) },
-                onProfileClick = { navigateBottomTab(Screen.Profile.route) }
+                onProfileClick = { navigateBottomTab(Screen.Profile.route) },
+                pendingTableSessionId = pendingFriendTableSessionId,
+                onTableInvitationAccepted = { tableSessionId ->
+                    pendingFriendTableSessionId = null
+                    navController.navigate(Screen.FloorPlan.createRoute(tableSessionId))
+                }
             )
         }
 
