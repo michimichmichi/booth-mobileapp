@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Person
@@ -62,6 +63,7 @@ import androidx.compose.ui.platform.LocalContext
 import android.content.ClipData
 import android.content.ClipboardManager
 import kotlinx.coroutines.launch
+import org.umn.booth.data.network.SupabaseClient
 import org.umn.booth.data.repository.BoothRepository
 import org.umn.booth.ui.components.InitialsAvatar
 import org.umn.booth.ui.theme.BoothPrimary
@@ -90,15 +92,73 @@ fun CommunityScreen(
     onReservationsClick: () -> Unit,
     onFriendsClick: () -> Unit,
     onProfileClick: () -> Unit,
-    onCommunityTableClick: (String) -> Unit
+    onCommunityTableClick: (String) -> Unit,
+    onInviteCodeConsumed: () -> Unit = {}
 ) {
     var inviteCodeInput by remember { mutableStateOf(initialInviteCode) }
     var joinSuccessMessage by remember { mutableStateOf<String?>(null) }
+    var joinMessageIsError by remember { mutableStateOf(false) }
+    var isJoining by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val repository = remember { BoothRepository(context) }
     val scope = rememberCoroutineScope()
 
     val joinedCommunities = remember { mutableStateListOf<JoinedCommunity>() }
+
+    suspend fun redeemInviteCode(rawCode: String) {
+        if (isJoining) return
+        isJoining = true
+        try {
+            val code = rawCode.trim()
+            if (code.isBlank()) {
+                joinMessageIsError = true
+                joinSuccessMessage = "Enter an invite code first."
+                return
+            }
+            if (!repository.isOnline()) {
+                joinMessageIsError = true
+                joinSuccessMessage = "You are offline. Connect to the internet to redeem an invite code."
+                return
+            }
+            val community = repository.getCommunityByInviteCode(code)
+            if (community == null) {
+                joinMessageIsError = true
+                joinSuccessMessage = "No table community was found for that code. Use an FR- code in Add a friend."
+                return
+            }
+            if (repository.joinCommunity(community.id)) {
+                joinedCommunities.removeAll { it.id == community.id }
+                joinedCommunities.add(
+                    0,
+                    JoinedCommunity(
+                        id = community.id,
+                        inviteCode = community.inviteCode,
+                        venueId = community.venueId,
+                        tableSessionId = community.tableSessionId,
+                        name = community.name,
+                        venueName = community.venueName,
+                        hostName = community.hostName,
+                        hostInitials = community.hostInitials,
+                        circleType = community.circleType,
+                        memberCount = community.memberCount + 1,
+                        nextSession = community.nextSession
+                    )
+                )
+                joinMessageIsError = false
+                joinSuccessMessage = "Joined ${community.name}."
+                inviteCodeInput = ""
+            } else {
+                joinMessageIsError = true
+                joinSuccessMessage = if (SupabaseClient.isAuthenticated()) {
+                    "Could not join this circle. Check your connection and try again."
+                } else {
+                    "Please sign in and try again."
+                }
+            }
+        } finally {
+            isJoining = false
+        }
+    }
 
     LaunchedEffect(Unit) {
         repository.getJoinedCommunityIds().forEach { id ->
@@ -107,6 +167,10 @@ fun CommunityScreen(
                 joinedCommunities.add(JoinedCommunity(community.id, community.inviteCode, community.venueId, community.tableSessionId, community.name, community.venueName, community.hostName, community.hostInitials, community.circleType, community.memberCount, community.nextSession))
             }
         }
+        if (initialInviteCode.isNotBlank()) {
+            redeemInviteCode(initialInviteCode)
+        }
+        onInviteCodeConsumed()
     }
 
     Scaffold(
@@ -249,43 +313,8 @@ fun CommunityScreen(
                             Spacer(modifier = Modifier.width(10.dp))
 
                             Button(
-                                onClick = {
-                                    val code = inviteCodeInput.trim()
-                                    if (code.isBlank()) {
-                                        joinSuccessMessage = "Enter an invite code first."
-                                    } else {
-                                        scope.launch {
-                                            val community = repository.getCommunityByInviteCode(code)
-                                            if (community == null) {
-                                                joinSuccessMessage = "No table community was found for that code. Use an FR- code in Add a friend."
-                                            } else {
-                                                if (repository.joinCommunity(community.id)) {
-                                                    joinedCommunities.removeAll { it.id == community.id }
-                                                    joinedCommunities.add(
-                                                        0,
-                                                        JoinedCommunity(
-                                                            id = community.id,
-                                                            inviteCode = community.inviteCode,
-                                                            venueId = community.venueId,
-                                                            tableSessionId = community.tableSessionId,
-                                                            name = community.name,
-                                                            venueName = community.venueName,
-                                                            hostName = community.hostName,
-                                                            hostInitials = community.hostInitials,
-                                                            circleType = community.circleType,
-                                                            memberCount = community.memberCount,
-                                                            nextSession = community.nextSession
-                                                        )
-                                                    )
-                                                    joinSuccessMessage = "Joined ${community.name}."
-                                                    inviteCodeInput = ""
-                                                } else {
-                                                    joinSuccessMessage = "Could not join this circle. Please sign in and try again."
-                                                }
-                                            }
-                                        }
-                                    }
-                                },
+                                onClick = { scope.launch { redeemInviteCode(inviteCodeInput) } },
+                                enabled = !isJoining,
                                 modifier = Modifier.height(42.dp),
                                 contentPadding = PaddingValues(horizontal = 12.dp),
                                 shape = RoundedCornerShape(12.dp),
@@ -301,10 +330,11 @@ fun CommunityScreen(
                         if (joinSuccessMessage != null) {
                             Spacer(modifier = Modifier.height(8.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
+                                val messageColor = if (joinMessageIsError) MaterialTheme.colorScheme.error else BoothSuccess
                                 Icon(
-                                    imageVector = Icons.Default.CheckCircle,
+                                    imageVector = if (joinMessageIsError) Icons.Default.Close else Icons.Default.CheckCircle,
                                     contentDescription = null,
-                                    tint = BoothSuccess,
+                                    tint = messageColor,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -312,7 +342,7 @@ fun CommunityScreen(
                                     text = joinSuccessMessage!!,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = BoothSuccess
+                                    color = messageColor
                                 )
                             }
                         }
@@ -344,7 +374,10 @@ fun CommunityScreen(
             items(joinedCommunities) { community ->
                 CommunityItemCard(
                     community = community,
-                    onOpenSession = { onCommunityTableClick(community.tableSessionId.ifBlank { community.venueId }) }
+                    onOpenSession = {
+                        val target = community.venueId.ifBlank { community.tableSessionId }
+                        if (target.isNotBlank()) onCommunityTableClick(target)
+                    }
                 )
             }
 

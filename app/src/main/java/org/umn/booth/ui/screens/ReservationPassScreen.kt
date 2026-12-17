@@ -25,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -41,6 +42,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -90,16 +92,22 @@ fun ReservationPassScreen(
     var activeTicket by remember { mutableStateOf<ReservationTicket?>(null) }
     var historyTickets by remember { mutableStateOf<List<ReservationTicket>>(emptyList()) }
     var isBreakdownExpanded by remember { mutableStateOf(false) }
+    var isLoading by remember { mutableStateOf(true) }
+    var isFinishing by remember { mutableStateOf(false) }
+    var pendingSync by remember { mutableStateOf(false) }
 
-    fun refreshTickets() {
-        scope.launch {
-            activeTicket = repository.getActiveReservation()
-            historyTickets = repository.getReservationHistory()
-        }
+    suspend fun refreshTickets() {
+        activeTicket = repository.getActiveReservation()
+        historyTickets = repository.getReservationHistory()
+        pendingSync = activeTicket?.let { repository.hasPendingReservationSync(it.ticketCode) } ?: false
     }
 
     LaunchedEffect(Unit) {
-        refreshTickets()
+        try {
+            refreshTickets()
+        } finally {
+            isLoading = false
+        }
     }
 
     Scaffold(
@@ -123,14 +131,21 @@ fun ReservationPassScreen(
                         Box(modifier = Modifier.padding(16.dp)) {
                         Button(
                             onClick = {
+                                if (isFinishing) return@Button
                                 activeTicket?.let { current ->
+                                    isFinishing = true
                                     scope.launch {
-                                        repository.finishReservation(current.ticketCode)
-                                        refreshTickets()
-                                        onFinishSession()
+                                        try {
+                                            repository.finishReservation(current.ticketCode)
+                                            refreshTickets()
+                                            onFinishSession()
+                                        } finally {
+                                            isFinishing = false
+                                        }
                                     }
                                 }
                             },
+                            enabled = !isFinishing,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(52.dp),
@@ -204,31 +219,34 @@ fun ReservationPassScreen(
         ) {
 
             // SCENARIO 1: ACTIVE PASS AVAILABLE
-            if (activeTicket != null) {
+            if (isLoading) {
+                CircularProgressIndicator(modifier = Modifier.padding(top = 48.dp))
+                Text("Loading your reservation…", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp))
+            } else if (activeTicket != null) {
                 val ticket = activeTicket!!
 
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
-                    color = BoothSuccess.copy(alpha = 0.12f),
-                    border = BorderStroke(1.dp, BoothSuccess.copy(alpha = 0.3f))
+                    color = if (pendingSync) MaterialTheme.colorScheme.primaryContainer else BoothSuccess.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, (if (pendingSync) MaterialTheme.colorScheme.primary else BoothSuccess).copy(alpha = 0.3f))
                 ) {
                     Row(
                         modifier = Modifier.padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Default.CloudDone,
+                            imageVector = if (pendingSync) Icons.Default.CloudOff else Icons.Default.CloudDone,
                             contentDescription = null,
-                            tint = BoothSuccess,
+                            tint = if (pendingSync) MaterialTheme.colorScheme.primary else BoothSuccess,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = "Active pass synced with SQLite & Supabase",
+                            text = if (pendingSync) "Saved on this device — waiting to sync with Supabase" else "Active pass synced with SQLite & Supabase",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            color = BoothSuccess
+                            color = if (pendingSync) MaterialTheme.colorScheme.primary else BoothSuccess
                         )
                     }
                 }
@@ -593,5 +611,9 @@ fun ReservationPassScreen(
 @Composable
 private fun ReservationQRCode(value: String, modifier: Modifier = Modifier) {
     val bitmap = remember(value) { generateQrBitmap(value) }
-    Image(bitmap = bitmap.asImageBitmap(), contentDescription = "Reservation QR code", modifier = modifier)
+    if (bitmap != null) {
+        Image(bitmap = bitmap.asImageBitmap(), contentDescription = "Reservation QR code", modifier = modifier)
+    } else {
+        Text("QR unavailable", modifier = modifier, color = MaterialTheme.colorScheme.error)
+    }
 }

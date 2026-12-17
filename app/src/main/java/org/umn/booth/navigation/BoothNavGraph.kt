@@ -1,6 +1,8 @@
 package org.umn.booth.navigation
 
+import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.runtime.Composable
@@ -9,14 +11,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import org.umn.booth.ui.screens.CommunityScreen
 import org.umn.booth.ui.screens.CustomerLoginScreen
@@ -79,28 +84,31 @@ fun BoothNavGraph(
     navController: NavHostController = rememberNavController()
 ) {
     val context = LocalContext.current
-    var registeredUserInitials by remember { mutableStateOf("?") }
-    var registeredUserName by remember { mutableStateOf("Your profile") }
-    var registeredUserEmail by remember { mutableStateOf("") }
-    var userProfileBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var pendingInviteCode by remember { mutableStateOf("") }
-    var pendingSignupName by remember { mutableStateOf("") }
-    var pendingSignupEmail by remember { mutableStateOf("") }
-    var pendingSignupPhone by remember { mutableStateOf("") }
-    var pendingSignupPassword by remember { mutableStateOf("") }
-    var pendingSignupPhoto by remember { mutableStateOf<Bitmap?>(null) }
-    var isCompletingRegistration by remember { mutableStateOf(false) }
-    var completionError by remember { mutableStateOf<String?>(null) }
+    val session = viewModel<BoothSessionViewModel>()
+    var registeredUserInitials by rememberSaveable { mutableStateOf("?") }
+    var registeredUserName by rememberSaveable { mutableStateOf("Your profile") }
+    var registeredUserEmail by rememberSaveable { mutableStateOf("") }
+    val userProfileBitmap = session.userProfileBitmap
+    var pendingInviteCode by rememberSaveable { mutableStateOf("") }
+    var pendingSignupName by rememberSaveable { mutableStateOf("") }
+    var pendingSignupEmail by rememberSaveable { mutableStateOf("") }
+    var pendingSignupPhone by rememberSaveable { mutableStateOf("") }
+    val pendingSignupPassword = session.pendingSignupPassword
+    val pendingSignupPhoto = session.pendingSignupPhoto
+    val isCompletingRegistration = session.isCompletingRegistration
+    val completionError = session.completionError
+    var splashHandled by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val repository = remember { BoothRepository(context) }
+    val sessionRefresh = remember { CompletableDeferred<Boolean>() }
 
     fun clearPendingSignup() {
         pendingSignupName = ""
         pendingSignupEmail = ""
         pendingSignupPhone = ""
-        pendingSignupPassword = ""
-        pendingSignupPhoto = null
-        completionError = null
+        session.pendingSignupPassword = ""
+        session.pendingSignupPhoto = null
+        session.completionError = null
     }
 
     fun navigateBackToAuth() {
@@ -111,8 +119,23 @@ fun BoothNavGraph(
         }
     }
 
+    fun navigateBottomTab(route: String) {
+        if (navController.currentDestination?.route == route) return
+        if (route == Screen.Explore.route) {
+            navController.navigate(route) {
+                popUpTo(0) { inclusive = true }
+                launchSingleTop = true
+            }
+        } else {
+            navController.navigate(route) {
+                popUpTo(Screen.Explore.route) { inclusive = false }
+                launchSingleTop = true
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
-        SupabaseClient.refreshSession()
+        sessionRefresh.complete(SupabaseClient.refreshSession())
         repository.syncPendingChanges()
         SupabaseClient.getCurrentProfile()?.let { profile ->
             if (profile.first.isNotBlank()) {
@@ -121,6 +144,10 @@ fun BoothNavGraph(
                     .map { it.first().uppercase() }.take(2).joinToString("")
             }
             if (profile.second.isNotBlank()) registeredUserEmail = profile.second
+        }
+        if (SupabaseClient.isAuthenticated()) {
+            val avatarUrl = SupabaseClient.getCurrentProfileAvatarUrl()
+            session.userProfileBitmap = avatarUrl?.let { SupabaseClient.downloadImageBitmap(it) }
         }
     }
 
@@ -132,13 +159,21 @@ fun BoothNavGraph(
         composable(Screen.Splash.route) {
             SplashScreen(
                 onTimeout = {
+                    if (splashHandled) return@SplashScreen
+                    splashHandled = true
                     scope.launch {
+                        sessionRefresh.await()
                         val nextRoute = if (SupabaseClient.isAuthenticated()) {
                             val avatar = SupabaseClient.getCurrentProfileAvatarUrl()
                             val merchantVenue = SupabaseClient.getLinkedMerchantVenue()
                             when {
                                 merchantVenue != null -> Screen.MerchantDashboard.createRoute(merchantVenue)
-                                !avatar.isNullOrBlank() && SupabaseClient.getCurrentProfileFaceVerified() == false -> Screen.FaceVerification.route
+                                !avatar.isNullOrBlank() && SupabaseClient.getCurrentProfileFaceVerified() != true -> {
+                                    if (userProfileBitmap == null) {
+                                        session.userProfileBitmap = SupabaseClient.downloadImageBitmap(avatar)
+                                    }
+                                    if (userProfileBitmap != null) Screen.FaceVerification.route else Screen.Explore.route
+                                }
                                 else -> Screen.Explore.route
                             }
                         } else Screen.RoleSelection.route
@@ -181,9 +216,9 @@ fun BoothNavGraph(
                     pendingSignupName = name
                     pendingSignupEmail = email
                     pendingSignupPhone = phone
-                    pendingSignupPassword = password
-                    pendingSignupPhoto = null
-                    completionError = null
+                    session.pendingSignupPassword = password
+                    session.pendingSignupPhoto = null
+                    session.completionError = null
                     navController.navigate(Screen.ProfilePicture.route)
                 },
                 onLoginClick = {
@@ -207,17 +242,39 @@ fun BoothNavGraph(
                 onLoginSuccess = {
                     clearPendingSignup()
                     scope.launch {
+                        var profileEmail = registeredUserEmail
                         SupabaseClient.getCurrentProfile()?.let { profile ->
                             if (profile.first.isNotBlank()) {
                                 registeredUserName = profile.first
                                 registeredUserInitials = profile.first.trim().split(" ").filter { it.isNotBlank() }
                                     .map { it.first().uppercase() }.take(2).joinToString("")
                             }
-                            if (profile.second.isNotBlank()) registeredUserEmail = profile.second
+                            if (profile.second.isNotBlank()) {
+                                registeredUserEmail = profile.second
+                                profileEmail = profile.second
+                            }
                         }
                         val avatarUrl = SupabaseClient.getCurrentProfileAvatarUrl()
-                        userProfileBitmap = avatarUrl?.let { SupabaseClient.downloadImageBitmap(it) }
-                        val nextRoute = if (userProfileBitmap != null && SupabaseClient.getCurrentProfileFaceVerified() == false) {
+                        session.userProfileBitmap = avatarUrl?.let { SupabaseClient.downloadImageBitmap(it) }
+                        var verificationSaved = false
+                        val pendingPrefs = context.getSharedPreferences("booth_pending_verification", Context.MODE_PRIVATE)
+                        val pendingEmail = pendingPrefs.getString("email", null)
+                        val pendingFile = java.io.File(context.filesDir, "pending_avatar.jpg")
+                        if (!pendingEmail.isNullOrBlank() && pendingEmail.equals(profileEmail, ignoreCase = true) && pendingFile.exists()) {
+                            val pendingBitmap = BitmapFactory.decodeFile(pendingFile.absolutePath)
+                            if (pendingBitmap != null) {
+                                val imageUrl = SupabaseClient.uploadProfileImage(pendingEmail, pendingBitmap)
+                                if (imageUrl != null && SupabaseClient.saveProfileAvatar(imageUrl) && SupabaseClient.markFaceVerified()) {
+                                    if (session.userProfileBitmap == null) session.userProfileBitmap = pendingBitmap
+                                    pendingPrefs.edit().clear().apply()
+                                    pendingFile.delete()
+                                    verificationSaved = true
+                                } else {
+                                    session.userProfileBitmap = pendingBitmap
+                                }
+                            }
+                        }
+                        val nextRoute = if (!verificationSaved && userProfileBitmap != null && SupabaseClient.getCurrentProfileFaceVerified() != true) {
                             Screen.FaceVerification.route
                         } else {
                             Screen.Explore.route
@@ -238,9 +295,9 @@ fun BoothNavGraph(
                     if (bitmap == null) {
                         Toast.makeText(context, "Capture a profile photo before continuing.", Toast.LENGTH_LONG).show()
                     } else {
-                        userProfileBitmap = bitmap
-                        pendingSignupPhoto = bitmap
-                        completionError = null
+                        session.userProfileBitmap = bitmap
+                        session.pendingSignupPhoto = bitmap
+                        session.completionError = null
                         navController.navigate(Screen.FaceVerification.route)
                     }
                 }
@@ -256,8 +313,8 @@ fun BoothNavGraph(
                 onNavigateBack = { navigateBackToAuth() },
                 onVerificationSuccess = {
                     if (!isCompletingRegistration) {
-                        isCompletingRegistration = true
-                        completionError = null
+                        session.isCompletingRegistration = true
+                        session.completionError = null
                         scope.launch {
                             try {
                                 if (pendingSignupEmail.isBlank()) {
@@ -267,7 +324,7 @@ fun BoothNavGraph(
                                             popUpTo(0) { inclusive = true }
                                         }
                                     } else {
-                                        completionError = "Could not save face verification. Check your connection and try again."
+                                        session.completionError = "Could not save face verification. Check your connection and try again."
                                     }
                                     return@launch
                                 }
@@ -275,10 +332,19 @@ fun BoothNavGraph(
                                 if (!SupabaseClient.isAuthenticated()) {
                                     val ok = SupabaseClient.signUp(pendingSignupEmail, pendingSignupPassword, pendingSignupName, pendingSignupPhone)
                                     if (!ok) {
-                                        completionError = SupabaseClient.lastAuthError ?: "Could not create the account."
+                                        session.completionError = SupabaseClient.lastAuthError ?: "Could not create the account."
                                         return@launch
                                     }
                                     if (!SupabaseClient.isAuthenticated()) {
+                                        pendingSignupPhoto?.let { photo ->
+                                            context.getSharedPreferences("booth_pending_verification", Context.MODE_PRIVATE)
+                                                .edit().putString("email", pendingSignupEmail.trim()).apply()
+                                            runCatching {
+                                                context.openFileOutput("pending_avatar.jpg", Context.MODE_PRIVATE).use { out ->
+                                                    photo.compress(Bitmap.CompressFormat.JPEG, 88, out)
+                                                }
+                                            }
+                                        }
                                         Toast.makeText(context, "Account created. Verify your email, then sign in.", Toast.LENGTH_LONG).show()
                                         clearPendingSignup()
                                         navController.navigate(Screen.CustomerLogin.route) {
@@ -290,16 +356,16 @@ fun BoothNavGraph(
 
                                 val photo = pendingSignupPhoto
                                 if (photo == null) {
-                                    completionError = "Go back to the profile picture step and choose a photo."
+                                    session.completionError = "Go back to the profile picture step and choose a photo."
                                     return@launch
                                 }
                                 val imageUrl = SupabaseClient.uploadProfileImage(pendingSignupEmail, photo)
                                 if (imageUrl == null || !SupabaseClient.saveProfileAvatar(imageUrl)) {
-                                    completionError = "Could not save your profile photo. Check your connection and try again."
+                                    session.completionError = "Could not save your profile photo. Check your connection and try again."
                                     return@launch
                                 }
                                 if (!SupabaseClient.markFaceVerified()) {
-                                    completionError = "Could not save face verification. Check your connection and try again."
+                                    session.completionError = "Could not save face verification. Check your connection and try again."
                                     return@launch
                                 }
 
@@ -308,7 +374,7 @@ fun BoothNavGraph(
                                     popUpTo(0) { inclusive = true }
                                 }
                             } finally {
-                                isCompletingRegistration = false
+                                session.isCompletingRegistration = false
                             }
                         }
                     }
@@ -324,19 +390,19 @@ fun BoothNavGraph(
                 },
                 onJoinTableWithCode = { code ->
                     pendingInviteCode = code
-                    navController.navigate(Screen.Community.route)
+                    navigateBottomTab(Screen.Community.route)
                 },
                 onReservationsClick = {
-                    navController.navigate(Screen.ReservationPass.route)
+                    navigateBottomTab(Screen.ReservationPass.route)
                 },
                 onCommunityClick = {
-                    navController.navigate(Screen.Community.route)
+                    navigateBottomTab(Screen.Community.route)
                 },
                 onFriendsClick = {
-                    navController.navigate(Screen.Friends.route)
+                    navigateBottomTab(Screen.Friends.route)
                 },
                 onProfileClick = {
-                    navController.navigate(Screen.Profile.route)
+                    navigateBottomTab(Screen.Profile.route)
                 }
             )
         }
@@ -355,16 +421,16 @@ fun BoothNavGraph(
                     navController.navigate(Screen.FloorPlan.createRoute(id))
                 },
                 onReservationsClick = {
-                    navController.navigate(Screen.ReservationPass.route)
+                    navigateBottomTab(Screen.ReservationPass.route)
                 },
                 onCommunityClick = {
-                    navController.navigate(Screen.Community.route)
+                    navigateBottomTab(Screen.Community.route)
                 },
                 onFriendsClick = {
-                    navController.navigate(Screen.Friends.route)
+                    navigateBottomTab(Screen.Friends.route)
                 },
                 onProfileClick = {
-                    navController.navigate(Screen.Profile.route)
+                    navigateBottomTab(Screen.Profile.route)
                 }
             )
         }
@@ -419,7 +485,7 @@ fun BoothNavGraph(
                 amount = amount,
                 itemsSummary = itemsSummary,
                 onNavigateBack = { navController.popBackStack() },
-                onPaymentSuccess = { navController.navigate(Screen.ReservationPass.route) }
+                onPaymentSuccess = { navigateBottomTab(Screen.ReservationPass.route) }
             )
         }
 
@@ -429,25 +495,17 @@ fun BoothNavGraph(
                 onFinishSession = {
                     navController.navigate(Screen.ReviewFeedback.route)
                 },
-                onExploreClick = {
-                    navController.navigate(Screen.Explore.route) {
-                        popUpTo(Screen.ReservationPass.route) { inclusive = true }
-                    }
-                },
-                onCommunityClick = { navController.navigate(Screen.Community.route) },
-                onFriendsClick = { navController.navigate(Screen.Friends.route) },
-                onProfileClick = { navController.navigate(Screen.Profile.route) }
+                onExploreClick = { navigateBottomTab(Screen.Explore.route) },
+                onCommunityClick = { navigateBottomTab(Screen.Community.route) },
+                onFriendsClick = { navigateBottomTab(Screen.Friends.route) },
+                onProfileClick = { navigateBottomTab(Screen.Profile.route) }
             )
         }
 
         composable(Screen.ReviewFeedback.route) {
             ReviewFeedbackScreen(
                 onNavigateBack = { navController.popBackStack() },
-                onSubmitSuccess = {
-                    navController.navigate(Screen.Explore.route) {
-                        popUpTo(Screen.Explore.route) { inclusive = true }
-                    }
-                }
+                onSubmitSuccess = { navigateBottomTab(Screen.Explore.route) }
             )
         }
 
@@ -456,13 +514,14 @@ fun BoothNavGraph(
                 userInitials = registeredUserInitials,
                 userEmail = registeredUserEmail,
                 initialInviteCode = pendingInviteCode,
-                onExploreClick = { navController.navigate(Screen.Explore.route) },
-                onReservationsClick = { navController.navigate(Screen.ReservationPass.route) },
-                onFriendsClick = { navController.navigate(Screen.Friends.route) },
-                onProfileClick = { navController.navigate(Screen.Profile.route) },
+                onExploreClick = { navigateBottomTab(Screen.Explore.route) },
+                onReservationsClick = { navigateBottomTab(Screen.ReservationPass.route) },
+                onFriendsClick = { navigateBottomTab(Screen.Friends.route) },
+                onProfileClick = { navigateBottomTab(Screen.Profile.route) },
                 onCommunityTableClick = { venueId ->
                     navController.navigate(Screen.FloorPlan.createRoute(venueId))
-                }
+                },
+                onInviteCodeConsumed = { pendingInviteCode = "" }
             )
         }
 
@@ -470,10 +529,10 @@ fun BoothNavGraph(
             FriendsScreen(
                 userInitials = registeredUserInitials,
                 userEmail = registeredUserEmail,
-                onExploreClick = { navController.navigate(Screen.Explore.route) },
-                onReservationsClick = { navController.navigate(Screen.ReservationPass.route) },
-                onCommunityClick = { navController.navigate(Screen.Community.route) },
-                onProfileClick = { navController.navigate(Screen.Profile.route) }
+                onExploreClick = { navigateBottomTab(Screen.Explore.route) },
+                onReservationsClick = { navigateBottomTab(Screen.ReservationPass.route) },
+                onCommunityClick = { navigateBottomTab(Screen.Community.route) },
+                onProfileClick = { navigateBottomTab(Screen.Profile.route) }
             )
         }
 
@@ -485,16 +544,17 @@ fun BoothNavGraph(
                 profileBitmap = userProfileBitmap,
                 darkTheme = darkTheme,
                 onDarkThemeChange = onDarkThemeChange,
-                onExploreClick = { navController.navigate(Screen.Explore.route) },
-                onReservationsClick = { navController.navigate(Screen.ReservationPass.route) },
-                onCommunityClick = { navController.navigate(Screen.Community.route) },
-                onFriendsClick = { navController.navigate(Screen.Friends.route) },
+                onExploreClick = { navigateBottomTab(Screen.Explore.route) },
+                onReservationsClick = { navigateBottomTab(Screen.ReservationPass.route) },
+                onCommunityClick = { navigateBottomTab(Screen.Community.route) },
+                onFriendsClick = { navigateBottomTab(Screen.Friends.route) },
                 onAccountUpdated = { name, email ->
                     registeredUserName = name
                     registeredUserEmail = email
                     registeredUserInitials = name.trim().split(" ").filter { it.isNotBlank() }
                         .map { it.first().uppercase() }.take(2).joinToString("")
                 },
+                onProfilePhotoUpdated = { bitmap -> session.userProfileBitmap = bitmap },
                 onMerchantModeClick = { navController.navigate(Screen.MerchantLogin.route) },
                 onSignOutClick = {
                     repository.clearPrivateCache()
@@ -502,7 +562,7 @@ fun BoothNavGraph(
                     registeredUserName = "Your profile"
                     registeredUserEmail = ""
                     registeredUserInitials = "?"
-                    userProfileBitmap = null
+                    session.userProfileBitmap = null
                     navController.navigate(Screen.RoleSelection.route) {
                         popUpTo(0) { inclusive = true }
                     }
@@ -514,7 +574,9 @@ fun BoothNavGraph(
             MerchantLoginScreen(
                 onNavigateBack = { navigateBackToAuth() },
                 onLoginSuccess = { venueId ->
-                    navController.navigate(Screen.MerchantDashboard.createRoute(venueId))
+                    navController.navigate(Screen.MerchantDashboard.createRoute(venueId)) {
+                        popUpTo(0) { inclusive = true }
+                    }
                 }
             )
         }
@@ -528,13 +590,21 @@ fun BoothNavGraph(
             val venueId = backStackEntry.arguments?.getString("venueId").orEmpty()
             MerchantDashboardScreen(
                 venueId = venueId,
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = {
+                    if (!navController.popBackStack()) {
+                        navController.navigate(Screen.RoleSelection.route) {
+                            popUpTo(0) { inclusive = true }
+                        }
+                    }
+                },
                 onSwitchBranch = {
                     navController.navigate(Screen.MerchantLogin.route) {
                         popUpTo(Screen.MerchantLogin.route) { inclusive = true }
                     }
                 },
                 onLogout = {
+                    repository.clearPrivateCache()
+                    SupabaseClient.signOut()
                     navController.navigate(Screen.MerchantLogin.route) {
                         popUpTo(0) { inclusive = true }
                     }

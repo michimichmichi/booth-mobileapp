@@ -93,6 +93,7 @@ fun ProfileScreen(
     onFriendsClick: () -> Unit = {},
     onSignOutClick: () -> Unit,
     onAccountUpdated: (String, String) -> Unit = { _, _ -> },
+    onProfilePhotoUpdated: (Bitmap) -> Unit = {},
     onMerchantModeClick: () -> Unit = {},
     darkTheme: Boolean = false,
     onDarkThemeChange: (Boolean) -> Unit = {}
@@ -112,14 +113,23 @@ fun ProfileScreen(
     var communityCount by remember { mutableStateOf<Int?>(null) }
     var savedVenues by remember { mutableStateOf<List<Venue>>(emptyList()) }
 
+    LaunchedEffect(showEditAccount) {
+        if (showEditAccount) {
+            editName = userName
+            editEmail = userEmail
+        }
+    }
+
     LaunchedEffect(userEmail) {
         if (SupabaseClient.isAuthenticated()) {
             val venues = repository.getVenues()
-            val savedIds = context.getSharedPreferences("booth_saved_venues", 0).all
+            val savedIds = org.umn.booth.data.local.savedVenuesPrefs(context).all
                 .filterValues { it == true }.keys
             savedVenues = venues.filter { it.id in savedIds }
             val userId = SupabaseClient.currentUserId()
-            joinedTablesCount = repository.getAllReservations().count { it.status != "CANCELLED" }
+            joinedTablesCount = repository.getAllReservations().count {
+                it.status != "CANCELLED" && (userId == null || it.userId == userId)
+            }
             hostedTablesCount = repository.getAllTableSessions().count { it.hostUserId == userId }
             communityCount = repository.getJoinedCommunityIds().size
         }
@@ -129,38 +139,51 @@ fun ProfileScreen(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
         if (uri != null) {
-            val candidate = runCatching {
-                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
-            }.getOrNull()
-            if (candidate == null) {
-                profileMessage = "That image could not be opened."
-            } else if (displayedProfileBitmap == null) {
+            if (displayedProfileBitmap == null) {
                 profileMessage = "A registered profile photo is required before changing it."
             } else {
                 isCheckingPhoto = true
-                profileMessage = "Checking the new photo…"
+                profileMessage = "Checking the new photo..."
                 scope.launch {
-                    val comparison = withContext(Dispatchers.Default) {
-                        org.umn.booth.data.ai.FaceMatchEngine.compareFaces(displayedProfileBitmap, candidate)
-                    }
-                    if (!comparison.isMatch) {
-                        isCheckingPhoto = false
-                        profileMessage = "Photo not changed. The face does not match your registered profile."
-                    } else {
-                        val imageUrl = SupabaseClient.uploadProfileImage(userEmail, candidate)
-                        if (imageUrl != null && SupabaseClient.saveProfileAvatar(imageUrl)) {
-                            displayedProfileBitmap = candidate
-                            profileMessage = "Profile photo updated after face matching."
-                        } else {
-                            profileMessage = "Face matched, but the photo could not be saved."
+                    try {
+                        val candidate = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                                var sample = 1
+                                while (bounds.outWidth / sample > 1024 || bounds.outHeight / sample > 1024) sample *= 2
+                                val options = BitmapFactory.Options().apply { inSampleSize = sample }
+                                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+                            }.getOrNull()
                         }
+                        if (candidate == null) {
+                            profileMessage = "That image could not be opened."
+                            return@launch
+                        }
+                        val comparison = withContext(Dispatchers.Default) {
+                            org.umn.booth.data.ai.FaceMatchEngine.compareFaces(displayedProfileBitmap, candidate)
+                        }
+                        if (!comparison.isMatch) {
+                            profileMessage = "Photo not changed. The face does not match your registered profile."
+                        } else {
+                            val imageUrl = withContext(Dispatchers.IO) {
+                                SupabaseClient.uploadProfileImage(userEmail, candidate)
+                            }
+                            if (imageUrl != null && SupabaseClient.saveProfileAvatar(imageUrl)) {
+                                displayedProfileBitmap = candidate
+                                onProfilePhotoUpdated(candidate)
+                                profileMessage = "Profile photo updated after face matching."
+                            } else {
+                                profileMessage = "Face matched, but the photo could not be saved."
+                            }
+                        }
+                    } finally {
                         isCheckingPhoto = false
                     }
                 }
             }
         }
     }
-
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
@@ -547,6 +570,10 @@ fun ProfileScreen(
                 Button(
                     onClick = {
                         if (editName.isBlank() || editEmail.isBlank()) return@Button
+                        if (!org.umn.booth.data.model.isValidEmail(editEmail)) {
+                            profileMessage = "Enter a valid email address."
+                            return@Button
+                        }
                         isSavingAccount = true
                         scope.launch {
                             val saved = SupabaseClient.updateCurrentProfile(editName.trim(), editEmail.trim())

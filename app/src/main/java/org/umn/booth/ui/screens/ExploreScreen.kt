@@ -68,6 +68,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import org.umn.booth.viewmodel.ExploreViewModel
@@ -123,7 +126,6 @@ fun ExploreScreen(
     }
 
     androidx.compose.runtime.LaunchedEffect(Unit) {
-        viewModel.startLocationUpdates()
         if (!LocationHelper.hasLocationPermission(context) && !viewModel.uiState.value.userLocation.isManual) {
             locationPermissionLauncher.launch(
                 arrayOf(
@@ -134,8 +136,20 @@ fun ExploreScreen(
         }
     }
 
-    DisposableEffect(Unit) {
-        onDispose { viewModel.stopLocationUpdates() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> viewModel.startLocationUpdates()
+                Lifecycle.Event.ON_STOP -> viewModel.stopLocationUpdates()
+                else -> {}
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            viewModel.stopLocationUpdates()
+        }
     }
 
     val categories = uiState.availableCategories
@@ -479,11 +493,25 @@ fun ExploreScreen(
                 }
             }
 
-            items(filteredVenues) { venue ->
-                VenueCard(
-                    venue = venue,
-                    onBookClick = { onVenueClick(venue.id) }
-                )
+            when {
+                uiState.isLoading && filteredVenues.isEmpty() -> item {
+                    Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                }
+                filteredVenues.isEmpty() -> item {
+                    Text(
+                        text = if (!uiState.isOnline) "You are offline and no venues are cached yet." else "No venues match your search.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(24.dp)
+                    )
+                }
+                else -> items(filteredVenues) { venue ->
+                    VenueCard(
+                        venue = venue,
+                        onBookClick = { onVenueClick(venue.id) }
+                    )
+                }
             }
         }
     }
@@ -615,7 +643,7 @@ private fun VenueCard(
 ) {
     val context = LocalContext.current
     var isSaved by remember(venue.id) {
-        mutableStateOf(context.getSharedPreferences("booth_saved_venues", 0).getBoolean(venue.id, false))
+        mutableStateOf(org.umn.booth.data.local.savedVenuesPrefs(context).getBoolean(venue.id, false))
     }
     Card(
         modifier = Modifier
@@ -658,7 +686,7 @@ private fun VenueCard(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Tables Open",
+                            text = if (venue.activeBoothsCount > 0) "Tables Open" else "No open tables",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -676,7 +704,7 @@ private fun VenueCard(
                         .clickable {
                             val next = !isSaved
                             isSaved = next
-                            context.getSharedPreferences("booth_saved_venues", 0)
+                            org.umn.booth.data.local.savedVenuesPrefs(context)
                                 .edit().putBoolean(venue.id, next).apply()
                         },
                     contentAlignment = Alignment.Center

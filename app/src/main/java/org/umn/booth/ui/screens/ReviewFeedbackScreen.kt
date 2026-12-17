@@ -28,7 +28,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Coffee
 import androidx.compose.material.icons.filled.EditNote
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Storefront
@@ -44,8 +43,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -74,13 +71,13 @@ fun ReviewFeedbackScreen(
     onNavigateBack: () -> Unit,
     onSubmitSuccess: () -> Unit
 ) {
-    var overallRating by remember { mutableIntStateOf(0) }
-    var personalFeedback by remember { mutableStateOf("") }
-    var addToCommunity by remember { mutableStateOf(true) }
+    var overallRating by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
+    var personalFeedback by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     val context = LocalContext.current
     val repository = remember { BoothRepository(context) }
     val scope = rememberCoroutineScope()
     var activeReservation by remember { mutableStateOf<ReservationTicket?>(null) }
+    var isSubmitting by remember { mutableStateOf(false) }
 
     val selectedCompliments = remember {
         mutableStateListOf<String>()
@@ -154,13 +151,18 @@ fun ReviewFeedbackScreen(
                 ) {
                     Button(
                         onClick = {
-                            val reservation = activeReservation
-                            if (reservation?.venueId != null) {
-                                scope.launch {
-                                    repository.submitReview(reservation.venueId, reservation.ticketCode, overallRating, personalFeedback, selectedCompliments.toList())
+                            if (isSubmitting) return@Button
+                            val reservation = activeReservation ?: return@Button
+                            val venueId = reservation.venueId?.takeIf { it.isNotBlank() } ?: return@Button
+                            isSubmitting = true
+                            scope.launch {
+                                try {
+                                    repository.submitReview(venueId, reservation.ticketCode, overallRating, personalFeedback, selectedCompliments.toList())
                                     onSubmitSuccess()
+                                } finally {
+                                    isSubmitting = false
                                 }
-                            } else onSubmitSuccess()
+                            }
                         },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -170,7 +172,7 @@ fun ReviewFeedbackScreen(
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary
                         ),
-                        enabled = activeReservation != null && overallRating > 0
+                        enabled = !isSubmitting && activeReservation?.venueId?.isNotBlank() == true && overallRating > 0
                     ) {
                         Text(
                             text = "Submit Review & Finish →",
@@ -186,7 +188,7 @@ fun ReviewFeedbackScreen(
                         text = "Skip for now",
                         fontSize = 12.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.clickable { onSubmitSuccess() }
+                        modifier = Modifier.clickable(enabled = !isSubmitting) { onSubmitSuccess() }
                     )
                 }
             }
@@ -209,6 +211,18 @@ fun ReviewFeedbackScreen(
                 ) {
                     Text(
                         text = "Complete a reservation before leaving a review.",
+                        modifier = Modifier.padding(16.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp
+                    )
+                }
+            } else if (activeReservation?.venueId.isNullOrBlank()) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Text(
+                        text = "This reservation has no venue linked, so a review cannot be saved.",
                         modifier = Modifier.padding(16.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp
@@ -526,64 +540,6 @@ fun ReviewFeedbackScreen(
                             unfocusedContainerColor = MaterialTheme.colorScheme.background,
                             focusedBorderColor = MaterialTheme.colorScheme.primary,
                             unfocusedBorderColor = MaterialTheme.colorScheme.outline
-                        )
-                    )
-                }
-            }
-
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Favorite,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(10.dp))
-
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Add to Your Community",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "Get notified when this host opens a new table.",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            lineHeight = 15.sp
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(8.dp))
-
-                    Switch(
-                        checked = addToCommunity,
-                        onCheckedChange = { addToCommunity = it },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                            checkedTrackColor = MaterialTheme.colorScheme.primary,
-                            uncheckedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                            uncheckedTrackColor = MaterialTheme.colorScheme.outlineVariant
                         )
                     )
                 }

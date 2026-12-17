@@ -49,6 +49,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -59,6 +60,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
+import org.umn.booth.data.model.capacity
 import org.umn.booth.viewmodel.VenueDetailViewModel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -93,7 +95,7 @@ fun VenueDetailScreen(
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
     var isSaved by remember(venueId) {
-        mutableStateOf(context.getSharedPreferences("booth_saved_venues", 0).getBoolean(venueId, false))
+        mutableStateOf(org.umn.booth.data.local.savedVenuesPrefs(context).getBoolean(venueId, false))
     }
     val venue = uiState.venue
     if (venue == null) {
@@ -101,7 +103,12 @@ fun VenueDetailScreen(
             if (uiState.isLoading) {
                 androidx.compose.material3.CircularProgressIndicator()
             } else {
-                Text("Venue unavailable. Check your connection and try again.")
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Venue unavailable. Check your connection and try again.")
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Button(onClick = { viewModel.loadVenue(venueId) }) { Text("Retry") }
+                    TextButton(onClick = onNavigateBack) { Text("Go back") }
+                }
             }
         }
         return
@@ -268,7 +275,7 @@ fun VenueDetailScreen(
                                 .clickable {
                                     val next = !isSaved
                                     isSaved = next
-                                    context.getSharedPreferences("booth_saved_venues", 0)
+                                    org.umn.booth.data.local.savedVenuesPrefs(context)
                                         .edit()
                                         .putBoolean(venueId, next)
                                         .apply()
@@ -290,39 +297,28 @@ fun VenueDetailScreen(
                         .fillMaxWidth()
                         .padding(16.dp)
                         .align(Alignment.BottomCenter),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.Start,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surface
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                    if (venue.isVerifiedPartner) {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.surface
                         ) {
-                            Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "Verified Partner",
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "Verified Partner",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
                         }
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = Color.Black.copy(alpha = 0.65f)
-                    ) {
-                        Text(
-                            text = "📷 1/8 Photos",
-                            color = MaterialTheme.colorScheme.surface,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
                     }
                 }
             }
@@ -455,6 +451,12 @@ fun VenueDetailScreen(
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         Surface(
+                            modifier = Modifier.clickable {
+                                val query = android.net.Uri.encode("${venue.name}, ${venue.address}")
+                                runCatching {
+                                    context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("geo:0,0?q=$query")))
+                                }
+                            },
                             shape = RoundedCornerShape(8.dp),
                             color = MaterialTheme.colorScheme.primaryContainer
                         ) {
@@ -560,7 +562,7 @@ fun VenueDetailScreen(
                 }
 
                 openTables.forEach { tableSession ->
-                    val remainingSeats = (tableSession.totalSeats - tableSession.filledSeats).coerceAtLeast(0)
+                    val remainingSeats = (tableSession.capacity() - tableSession.filledSeats).coerceAtLeast(0)
                     val isOneSeatLeft = remainingSeats == 1
                     val badgeText = if (isOneSeatLeft) "● 1 Seat Left!" else tableSession.circleType
                     val badgeColor = if (isOneSeatLeft) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
@@ -577,7 +579,7 @@ fun VenueDetailScreen(
                         hostRole = tableSession.hostRole,
                         timeAgo = "Live now",
                         initials = tableSession.hostInitials,
-                        seatsFilledText = "${tableSession.filledSeats} of ${tableSession.totalSeats} Seats Filled",
+                        seatsFilledText = "${tableSession.filledSeats} of ${tableSession.capacity()} Seats Filled",
                         filledAvatars = tableSession.members.map { it.initials },
                         emptySeatsCount = remainingSeats,
                         tags = tableSession.tags,

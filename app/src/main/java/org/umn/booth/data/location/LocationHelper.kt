@@ -103,18 +103,19 @@ object LocationHelper {
             val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
             if (locationManager != null) {
                 val lastKnown = getLastKnownLocation(context)
-                val provider = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
-                    .firstOrNull { provider ->
+                val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+                    .filter { provider ->
                         try {
                             locationManager.isProviderEnabled(provider)
                         } catch (_: Exception) {
                             false
                         }
                     }
-                val fresh = provider?.let { requestFreshLocation(locationManager, it) }
+                val fresh = providers.firstNotNullOfOrNull { provider -> requestFreshLocation(locationManager, provider) }
                 val bestLocation = listOfNotNull(fresh, lastKnown).maxByOrNull { it.time }
                 if (bestLocation != null) {
-                    val label = PhotonGeocoder.reverse(bestLocation.latitude, bestLocation.longitude) ?: return null
+                    val label = PhotonGeocoder.reverse(bestLocation.latitude, bestLocation.longitude)
+                        ?: String.format(Locale.US, "%.5f, %.5f", bestLocation.latitude, bestLocation.longitude)
                     return UserLocation(
                         latitude = bestLocation.latitude,
                         longitude = bestLocation.longitude,

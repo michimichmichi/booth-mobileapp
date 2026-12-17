@@ -79,7 +79,8 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
             if (showSpinner) _uiState.update { it.copy(isGpsDetecting = true) }
             try {
                 delay(400)
-                val label = PhotonGeocoder.reverse(fix.latitude, fix.longitude) ?: return@launch
+                val label = PhotonGeocoder.reverse(fix.latitude, fix.longitude)
+                    ?: String.format(java.util.Locale.US, "%.5f, %.5f", fix.latitude, fix.longitude)
                 if (_uiState.value.userLocation.isManual && !pendingUseCurrentLocation) return@launch
                 val currentFix = latestFix
                 if (currentFix != null && (currentFix.latitude != fix.latitude || currentFix.longitude != fix.longitude)) return@launch
@@ -174,7 +175,8 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
         geocodeJob?.cancel()
         pendingUseCurrentLocation = false
         mapPickJob = viewModelScope.launch {
-            val label = PhotonGeocoder.reverse(latitude, longitude) ?: return@launch
+            val label = PhotonGeocoder.reverse(latitude, longitude)
+                ?: String.format(java.util.Locale.US, "%.5f, %.5f", latitude, longitude)
             val place = PhotonPlace(
                 label = label,
                 address = label,
@@ -231,12 +233,16 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
 
     private fun recalculateDistances(venues: List<Venue>, location: UserLocation): List<Venue> {
         return venues.map { venue ->
-            val dist = LocationHelper.calculateDistanceKm(
-                location.latitude,
-                location.longitude,
-                venue.latitude,
-                venue.longitude
-            )
+            val dist = if (LocationHelper.isValidCoordinatePair(venue.latitude, venue.longitude)) {
+                LocationHelper.calculateDistanceKm(
+                    location.latitude,
+                    location.longitude,
+                    venue.latitude,
+                    venue.longitude
+                )
+            } else {
+                venue.distanceKm
+            }
             venue.copy(distanceKm = dist)
         }.sortedBy { it.distanceKm }
     }
@@ -266,8 +272,13 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
                 "Tennis" -> venue.category.contains("tennis", ignoreCase = true)
                 else -> venue.category.equals(category, ignoreCase = true)
             }
-            val matchesQuery = venue.name.contains(query, ignoreCase = true) ||
-                    venue.address.contains(query, ignoreCase = true)
+            val q = query.trim()
+            val matchesQuery = q.isBlank() ||
+                venue.name.contains(q, ignoreCase = true) ||
+                venue.address.contains(q, ignoreCase = true) ||
+                venue.category.contains(q, ignoreCase = true) ||
+                venue.tableCategories.any { it.contains(q, ignoreCase = true) } ||
+                venue.amenities.any { it.contains(q, ignoreCase = true) }
             matchesCat && matchesQuery
         }
     }

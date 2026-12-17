@@ -60,6 +60,8 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.umn.booth.data.model.isValidRegistrationPassword
+import org.umn.booth.data.model.normalizeIndonesianPhone
 
 @Composable
 fun RegistrationScreen(
@@ -71,16 +73,17 @@ fun RegistrationScreen(
     var fullName by rememberSaveable { mutableStateOf("") }
     var email by rememberSaveable { mutableStateOf("") }
     var phone by rememberSaveable { mutableStateOf("") }
-    var password by rememberSaveable { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
     var agreedToTerms by rememberSaveable { mutableStateOf(false) }
 
     var isSubmitted by rememberSaveable { mutableStateOf(false) }
 
+    val normalizedPhone = normalizeIndonesianPhone(phone)
     val isFullNameValid = fullName.trim().length >= 3
-    val isEmailValid = email.contains("@") && email.contains(".")
-    val isPhoneValid = phone.filter { it.isDigit() }.length in 8..15
-    val isPasswordValid = password.length >= 8
+    val isEmailValid = org.umn.booth.data.model.isValidEmail(email)
+    val isPhoneValid = normalizedPhone != null
+    val isPasswordValid = isValidRegistrationPassword(password)
     val isFormValid = isFullNameValid && isEmailValid && isPhoneValid && isPasswordValid && agreedToTerms
 
     Scaffold(
@@ -139,7 +142,7 @@ fun RegistrationScreen(
                         onClick = {
                             isSubmitted = true
                             if (isFormValid) {
-                                onContinue(fullName.trim(), email.trim(), phone.trim(), password)
+                                onContinue(fullName.trim(), email.trim(), normalizedPhone ?: phone.trim(), password)
                             }
                         },
                         modifier = Modifier
@@ -392,7 +395,7 @@ fun RegistrationScreen(
                 supportingText = {
                     if (isSubmitted && !isPhoneValid) {
                         Text(
-                            text = "Valid phone number required (min 8 digits)",
+                            text = "Enter a valid Indonesian mobile number (e.g. 812-3456-7890)",
                             color = MaterialTheme.colorScheme.error,
                             fontSize = 11.sp
                         )
@@ -510,7 +513,7 @@ fun RegistrationScreen(
                         0 -> password.isNotEmpty()
                         1 -> password.length >= 6
                         2 -> password.length >= 8
-                        3 -> password.any { it.isDigit() || !it.isLetterOrDigit() }
+                        3 -> password.any { it.isDigit() || (!it.isLetterOrDigit() && !it.isWhitespace()) }
                         else -> false
                     }
                     Box(

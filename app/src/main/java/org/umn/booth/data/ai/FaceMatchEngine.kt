@@ -35,7 +35,10 @@ object FaceMatchEngine {
     fun analyzeFace(sourceBitmap: Bitmap): FaceAnalysisResult {
         try {
             val targetWidth = if (sourceBitmap.width % 2 == 0) sourceBitmap.width else sourceBitmap.width - 1
-            val targetHeight = sourceBitmap.height
+            val targetHeight = if (sourceBitmap.height % 2 == 0) sourceBitmap.height else sourceBitmap.height - 1
+            if (targetWidth <= 0 || targetHeight <= 0) {
+                return FaceAnalysisResult(faceDetected = false, message = "Image is too small for face analysis.")
+            }
 
             val maxDim = 480
             val scale = if (targetWidth > maxDim || targetHeight > maxDim) {
@@ -45,7 +48,7 @@ object FaceMatchEngine {
             }
 
             val scaledW = (targetWidth * scale).toInt().let { if (it % 2 != 0) it - 1 else it }
-            val scaledH = (targetHeight * scale).toInt()
+            val scaledH = (targetHeight * scale).toInt().let { if (it % 2 != 0) it - 1 else it }.coerceAtLeast(2)
 
             val scaledBitmap = Bitmap.createScaledBitmap(sourceBitmap, scaledW, scaledH, true)
             val rgb565Bitmap = scaledBitmap.copy(Bitmap.Config.RGB_565, false)
@@ -83,27 +86,6 @@ object FaceMatchEngine {
                     message = "Human face detected (Confidence: ${(confidence * 100).toInt()}%)"
                 )
             } else {
-
-                val skinRatio = computeSkinToneRatio(scaledBitmap)
-                if (skinRatio > 0.22f) {
-                    val halfW = (scaledW * 0.35f).toInt()
-                    val halfH = (scaledH * 0.35f).toInt()
-                    val faceCrop = try {
-                        Bitmap.createBitmap(scaledBitmap, scaledW / 2 - halfW / 2, scaledH / 2 - halfH / 2, halfW, halfH)
-                    } catch (e: Exception) {
-                        scaledBitmap
-                    }
-
-                    return FaceAnalysisResult(
-                        faceDetected = true,
-                        confidence = 0.65f,
-                        eyeDistance = 0.25f,
-                        midPoint = PointF(0.5f, 0.45f),
-                        croppedFace = faceCrop,
-                        message = "Face detected via chromatic contour"
-                    )
-                }
-
                 return FaceAnalysisResult(
                     faceDetected = false,
                     confidence = 0f,
@@ -263,7 +245,8 @@ object FaceMatchEngine {
                 bins[cbBin * 8 + crBin] += 1f
             }
         }
-        return bins
+        val total = bins.sum()
+        return if (total > 0f) FloatArray(bins.size) { bins[it] / total } else bins
     }
 
     private fun computeSkinToneRatio(bitmap: Bitmap): Float {

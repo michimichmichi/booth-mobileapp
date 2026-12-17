@@ -11,12 +11,13 @@ import kotlinx.coroutines.launch
 import org.umn.booth.data.location.LocationHelper
 import org.umn.booth.data.model.TableSession
 import org.umn.booth.data.model.Venue
+import org.umn.booth.data.model.capacity
 import org.umn.booth.data.repository.BoothRepository
 
 data class VenueDetailUiState(
     val venue: Venue? = null,
     val openTables: List<TableSession> = emptyList(),
-    val isLoading: Boolean = false
+    val isLoading: Boolean = true
 )
 
 class VenueDetailViewModel(application: Application) : AndroidViewModel(application) {
@@ -47,7 +48,7 @@ class VenueDetailViewModel(application: Application) : AndroidViewModel(applicat
             val tables = repository.getTableSessionsForVenue(venue?.id ?: venueId)
             val hostedTables = tables.filter {
                 it.hostName.isNotBlank() && it.filledSeats > 0 &&
-                    it.filledSeats < it.totalSeats && it.circleType != "Booked" && it.closedAt == null
+                    it.filledSeats < it.capacity() && it.circleType != "Booked" && it.closedAt == null
             }
             _uiState.update {
                 it.copy(

@@ -79,6 +79,54 @@ fun parseOperatingHours(value: String): Pair<String, String> {
 
 fun formatOperatingHours(open: String, close: String): String = "$open - $close"
 
+fun isValidRegistrationPassword(password: String): Boolean =
+    password.length >= 8 &&
+        password.isNotBlank() &&
+        password.any { it.isDigit() || (!it.isLetterOrDigit() && !it.isWhitespace()) }
+
+fun isValidEmail(value: String): Boolean =
+    Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$").matches(value.trim())
+
+fun normalizeIndonesianPhone(phone: String): String? {
+    val digits = phone.filter(Char::isDigit)
+    val local = when {
+        digits.startsWith("62") -> digits.drop(2)
+        digits.startsWith("0") -> digits.drop(1)
+        else -> digits
+    }
+    if (local.length !in 9..12 || !local.startsWith("8")) return null
+    return "+62$local"
+}
+
+fun isSportCategory(category: String): Boolean =
+    listOf("sport", "padel", "badminton", "tennis").any { category.contains(it, ignoreCase = true) }
+
+fun TableSession.capacity(): Int {
+    val seats = totalSeats.coerceAtLeast(1)
+    return if (isSport && playerLimit > 0) playerLimit.coerceIn(1, seats) else seats
+}
+
+fun TableSession.memberAtSeat(seatNumber: Int): TableMember? =
+    members.firstOrNull { it.seatNumber == seatNumber }
+
+fun TableSession.firstFreeSeat(): Int? =
+    (1..capacity()).firstOrNull { memberAtSeat(it) == null }
+
+fun mergeReservationSummary(existingSummary: String, orderAmount: Int, orderSummary: String): String {
+    val cleanOrder = orderSummary.trim()
+    val hasOrder = orderAmount > 0 && cleanOrder.isNotBlank() && !cleanOrder.equals("No pre-order", ignoreCase = true)
+    if (!hasOrder) return existingSummary
+    val marker = " · Court share "
+    val markerIndex = existingSummary.indexOf(marker)
+    val existingBase = if (markerIndex >= 0) existingSummary.substring(0, markerIndex) else existingSummary
+    val courtSuffix = if (markerIndex >= 0) existingSummary.substring(markerIndex) else ""
+    val base = when {
+        existingBase.isBlank() || existingBase.equals("Seat booking (no pre-order)", ignoreCase = true) -> cleanOrder
+        else -> "$existingBase · $cleanOrder"
+    }
+    return (base + courtSuffix).trim()
+}
+
 fun Venue.withoutPlaceholderFields(): Venue = copy(
     category = cleanVenueCategory(category),
     address = cleanVenueAddress(address),
@@ -107,7 +155,8 @@ data class ReservationTicket(
     val itemsSummary: String,
     val status: String = "ACTIVE",
     val userId: String? = null,
-    val venueId: String? = null
+    val venueId: String? = null,
+    val createdAtMillis: Long? = null
 )
 
 data class CommunityCircle(
