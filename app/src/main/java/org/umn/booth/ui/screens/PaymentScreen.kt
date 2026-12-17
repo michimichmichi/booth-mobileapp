@@ -125,7 +125,13 @@ fun PaymentScreen(
                                     val finalSummary = mergeReservationSummary(ticket.itemsSummary, amount, itemsSummary)
                                     repository.markReservationPaid(ticket.ticketCode, finalTotal, finalSummary)
                                     onPaymentSuccess()
+                                repository.getTableSessionById(tableId)?.let { session ->
+                                    if (session.isSport) {
+                                        val seatNumber = ticket.assignedSeat.filter(Char::isDigit).toIntOrNull()
+                                        if (seatNumber != null) repository.markSportsSeatPaid(tableId, seatNumber)
+                                    }
                                 }
+                            }
                             } finally {
                                 isProcessing = false
                             }

@@ -517,7 +517,10 @@ object SupabaseClient {
                             closedAt = nullableString(row, "closed_at"),
                             isSport = row.optBoolean("is_sport", false),
                             courtPrice = row.optInt("court_price", 0),
-                            playerLimit = row.optInt("player_limit", 0)
+                            playerLimit = row.optInt("player_limit", 0),
+                            pricingMode = row.optString("pricing_mode", "PER_HOUR"),
+                            availabilityStart = row.optString("availability_start", ""),
+                            availabilityEnd = row.optString("availability_end", "")
                         )
                     )
                 }
@@ -533,7 +536,8 @@ object SupabaseClient {
             name = value.optString("name"),
             initials = value.optString("initials"),
             isHost = value.optBoolean("is_host"),
-            seatNumber = value.optInt("seat_number")
+            seatNumber = value.optInt("seat_number"),
+            paymentStatus = value.optString("payment_status", "PENDING")
         )
     }
 
@@ -910,6 +914,46 @@ object SupabaseClient {
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { false }
     }
 
+    suspend fun updateTableMembers(sessionId: String, members: List<TableMember>): Boolean {
+        if (!isConfigured() || sessionId.isBlank()) return false
+        return try {
+            val response = httpClient.patch("$supabaseUrl/rest/v1/table_sessions?id=eq.$sessionId") {
+                header("apikey", supabaseAnonKey); header("Authorization", "Bearer ${bearerToken()}")
+                header("Prefer", "return=minimal"); contentType(ContentType.Application.Json)
+                setBody(JSONObject().put("members", JSONArray(members.map { member ->
+                    JSONObject().apply {
+                        put("name", member.name); put("initials", member.initials)
+                        put("is_host", member.isHost); put("seat_number", member.seatNumber)
+                        put("payment_status", member.paymentStatus)
+                    }
+                })).toString())
+            }
+            response.status.value in 200..299
+        } catch (_: Exception) { false }
+    }
+
+    suspend fun markTableMemberPaid(sessionId: String, seatNumber: Int): Boolean {
+        if (!isConfigured() || sessionId.isBlank()) return false
+        return try {
+            val lookup = httpClient.get("$supabaseUrl/rest/v1/table_sessions?id=eq.$sessionId&select=members&limit=1") {
+                header("apikey", supabaseAnonKey); header("Authorization", "Bearer ${bearerToken()}")
+            }
+            val rows = JSONArray(lookup.bodyAsText())
+            if (rows.length() == 0) return false
+            val members = rows.getJSONObject(0).optJSONArray("members") ?: JSONArray()
+            for (index in 0 until members.length()) {
+                val member = members.optJSONObject(index) ?: continue
+                if (member.optInt("seat_number") == seatNumber) member.put("payment_status", "PAID")
+            }
+            val response = httpClient.patch("$supabaseUrl/rest/v1/table_sessions?id=eq.$sessionId") {
+                header("apikey", supabaseAnonKey); header("Authorization", "Bearer ${bearerToken()}")
+                header("Prefer", "return=minimal"); contentType(ContentType.Application.Json)
+                setBody(JSONObject().put("members", members).toString())
+            }
+            response.status.value in 200..299
+        } catch (_: Exception) { false }
+    }
+
     suspend fun markReservationPaid(ticketCode: String, amount: Int, itemsSummary: String): Boolean {
         if (!isConfigured()) return false
         return try {
@@ -1018,6 +1062,9 @@ object SupabaseClient {
                 put("is_sport", session.isSport)
                 put("court_price", session.courtPrice)
                 put("player_limit", session.playerLimit)
+                put("pricing_mode", session.pricingMode)
+                put("availability_start", session.availabilityStart)
+                put("availability_end", session.availabilityEnd)
                 put("tags", JSONArray(session.tags))
                 put("members", JSONArray(session.members.map { member ->
                     JSONObject().apply {
@@ -1025,6 +1072,7 @@ object SupabaseClient {
                         put("initials", member.initials)
                         put("is_host", member.isHost)
                         put("seat_number", member.seatNumber)
+                        put("payment_status", member.paymentStatus)
                     }
                 }))
             }

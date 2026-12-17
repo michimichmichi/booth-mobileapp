@@ -28,7 +28,8 @@ data class TableMember(
     val name: String,
     val initials: String,
     val isHost: Boolean = false,
-    val seatNumber: Int
+    val seatNumber: Int,
+    val paymentStatus: String = "PENDING"
 )
 
 data class TableSession(
@@ -52,7 +53,10 @@ data class TableSession(
     val closedAt: String? = null,
     val isSport: Boolean = false,
     val courtPrice: Int = 0,
-    val playerLimit: Int = 0
+    val playerLimit: Int = 0,
+    val pricingMode: String = "PER_HOUR",
+    val availabilityStart: String = "",
+    val availabilityEnd: String = ""
 )
 
 fun cleanVenueCategory(value: String): String =

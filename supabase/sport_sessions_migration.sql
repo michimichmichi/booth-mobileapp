@@ -4,7 +4,10 @@
 alter table public.table_sessions
   add column if not exists is_sport boolean not null default false,
   add column if not exists court_price integer not null default 0 check (court_price >= 0),
-  add column if not exists player_limit integer not null default 0 check (player_limit >= 0);
+  add column if not exists player_limit integer not null default 0 check (player_limit >= 0),
+  add column if not exists pricing_mode text not null default 'PER_HOUR' check (pricing_mode in ('PER_HOUR', 'PER_PERSON')),
+  add column if not exists availability_start text not null default '',
+  add column if not exists availability_end text not null default '';
 
 create or replace function public.book_table_session(
   p_session_id text,
@@ -35,7 +38,8 @@ begin
       opened_at = coalesce(opened_at, now()),
       members = coalesce(members, '[]'::jsonb) || jsonb_build_array(jsonb_build_object(
         'name', p_guest_name, 'initials', p_guest_initials,
-        'is_host', coalesce(host_name, '') = '', 'seat_number', p_seat_number
+        'is_host', coalesce(host_name, '') = '', 'seat_number', p_seat_number,
+        'payment_status', 'PENDING'
       ))
   where id = p_session_id
     and closed_at is null

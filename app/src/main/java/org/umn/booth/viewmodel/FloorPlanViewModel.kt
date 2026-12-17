@@ -209,7 +209,8 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
 
                 val playersAfterJoin = if (sportSession) currentSession.filledSeats + 1 else 0
                 val courtShare = if (sportSession && currentSession.courtPrice > 0 && playersAfterJoin > 0) {
-                    (currentSession.courtPrice + playersAfterJoin - 1) / playersAfterJoin
+                    if (currentSession.pricingMode == "PER_PERSON") currentSession.courtPrice
+                else(currentSession.courtPrice + playersAfterJoin - 1) / playersAfterJoin
                 } else 0
                 val ticket = ReservationTicket(
                     ticketCode = code,

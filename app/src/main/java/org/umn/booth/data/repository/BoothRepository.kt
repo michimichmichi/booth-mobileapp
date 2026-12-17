@@ -40,6 +40,14 @@ class BoothRepository(context: Context) {
 
     fun isBackendConfigured(): Boolean = SupabaseClient.isConfigured()
 
+    fun pendingSyncCount(): Int = dbHelper.getPendingOperationCount() + dbHelper.getPendingReservationCount()
+
+    fun syncStatusLabel(): String = when {
+        !isOnline() -> "Offline"
+        pendingSyncCount() > 0 -> "Pending sync (${pendingSyncCount()})"
+        else -> "Synced"
+    }
+
     fun clearPrivateCache() {
         dbHelper.clearPrivateUserData()
     }
@@ -427,6 +435,21 @@ class BoothRepository(context: Context) {
         }
     }
 
+    suspend fun markSportsSeatPaid(sessionId: String, seatNumber: Int): Boolean = withContext(Dispatchers.IO) {
+        val session = dbHelper.markMemberPaid(sessionId, seatNumber) ?: return@withContext false
+        if (!isOnline()) {
+            dbHelper.enqueueOperation("sports-payment-$sessionId-$seatNumber", "SPORT_PAYMENT", JSONObject().apply {
+                put("session_id", sessionId); put("seat_number", seatNumber)
+            }.toString())
+            return@withContext true
+        }
+        val synced = SupabaseClient.markTableMemberPaid(sessionId, seatNumber)
+        if (!synced) dbHelper.enqueueOperation("sports-payment-$sessionId-$seatNumber", "SPORT_PAYMENT", JSONObject().apply {
+            put("session_id", sessionId); put("seat_number", seatNumber)
+        }.toString())
+        synced
+    }
+
     suspend fun addTableSession(session: TableSession): Boolean = withContext(Dispatchers.IO) {
         dbHelper.addTableSession(session)
         if (isOnline()) {
@@ -575,6 +598,9 @@ class BoothRepository(context: Context) {
             put("is_sport", session.isSport)
             put("court_price", session.courtPrice)
             put("player_limit", session.playerLimit)
+            put("pricing_mode", session.pricingMode)
+            put("availability_start", session.availabilityStart)
+            put("availability_end", session.availabilityEnd)
             put("tags", session.tags.joinToString("|||"))
             session.hostUserId?.let { put("host_user_id", it) }
             session.openedAt?.let { put("opened_at", it) }
@@ -637,7 +663,10 @@ class BoothRepository(context: Context) {
                         openedAt = payload.optString("opened_at").takeIf { it.isNotBlank() },
                         isSport = payload.optBoolean("is_sport", false),
                         courtPrice = payload.optInt("court_price", 0),
-                        playerLimit = payload.optInt("player_limit", 0)
+                        playerLimit = payload.optInt("player_limit", 0),
+                        pricingMode = payload.optString("pricing_mode", "PER_HOUR"),
+                        availabilityStart = payload.optString("availability_start", ""),
+                        availabilityEnd = payload.optString("availability_end", "")
                     )
                 )
                 "RESERVATION_CHECKIN" -> SupabaseClient.checkInReservation(payload.getString("ticket_code"))
@@ -661,6 +690,9 @@ class BoothRepository(context: Context) {
                 )
                 "TABLE_SPORT" -> SupabaseClient.updateSportsSettings(
                     payload.getString("id"), payload.optInt("player_limit", 1), payload.optInt("court_price", 0)
+                )
+                "SPORT_PAYMENT" -> SupabaseClient.markTableMemberPaid(
+                    payload.getString("session_id"), payload.optInt("seat_number", 0)
                 )
                 "REVIEW_CREATE" -> SupabaseClient.createReview(
                     payload.getString("venue_id"),

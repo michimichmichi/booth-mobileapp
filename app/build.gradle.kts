@@ -57,6 +57,8 @@ dependencies {
 
     // ViewModel Compose (MVVM Architecture)
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
+    // Automatic offline-to-online synchronization.
+    implementation("androidx.work:work-runtime-ktx:2.10.1")
 
     // Coil (Asynchronous Image Loading)
     implementation("io.coil-kt:coil-compose:2.7.0")

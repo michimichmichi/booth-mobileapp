@@ -13,6 +13,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
@@ -84,21 +95,18 @@ fun BoothNavGraph(
     navController: NavHostController = rememberNavController()
 ) {
     val context = LocalContext.current
-    val session = viewModel<BoothSessionViewModel>()
-    var registeredUserInitials by rememberSaveable { mutableStateOf("?") }
-    var registeredUserName by rememberSaveable { mutableStateOf("Your profile") }
-    var registeredUserEmail by rememberSaveable { mutableStateOf("") }
-    val userProfileBitmap = session.userProfileBitmap
-    var pendingInviteCode by rememberSaveable { mutableStateOf("") }
-    var pendingSignupName by rememberSaveable { mutableStateOf("") }
-    var pendingSignupEmail by rememberSaveable { mutableStateOf("") }
-    var pendingSignupPhone by rememberSaveable { mutableStateOf("") }
-    val pendingSignupPassword = session.pendingSignupPassword
-    val pendingSignupPhoto = session.pendingSignupPhoto
-    val isCompletingRegistration = session.isCompletingRegistration
-    val completionError = session.completionError
-    var splashHandled by remember { mutableStateOf(false) }
+    var registeredUserInitials by remember { mutableStateOf("?") }
+    var registeredUserName by remember { mutableStateOf("Your profile") }
+    var registeredUserEmail by remember { mutableStateOf("") }
+    var userProfileBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var pendingInviteCode by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        while (true) {
+            syncStatus = syncRepository.syncStatusLabel()
+            delay(5_000)
+        }
+    }
     val repository = remember { BoothRepository(context) }
     val sessionRefresh = remember { CompletableDeferred<Boolean>() }
 
@@ -151,9 +159,11 @@ fun BoothNavGraph(
         }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     NavHost(
         navController = navController,
-        startDestination = Screen.Splash.route
+        startDestination = Screen.Splash.route,
+        modifier = Modifier.fillMaxSize()
     ) {
 
         composable(Screen.Splash.route) {
@@ -618,6 +628,21 @@ fun BoothNavGraph(
                 }
             )
         }
+    }
+    if (SupabaseClient.isAuthenticated()) {
+        Surface(
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 4.dp),
+            color = when {
+                syncStatus == "Offline" -> MaterialTheme.colorScheme.errorContainer
+                syncStatus.startsWith("Pending") -> MaterialTheme.colorScheme.tertiaryContainer
+                else -> MaterialTheme.colorScheme.primaryContainer
+            },
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+            tonalElevation = 2.dp
+        ) {
+            Text(syncStatus, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+        }
+    }
     }
 }
 
