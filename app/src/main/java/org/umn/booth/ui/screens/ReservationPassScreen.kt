@@ -137,6 +137,7 @@ fun ReservationPassScreen(
                                     scope.launch {
                                         try {
                                             repository.finishReservation(current.ticketCode)
+                                            repository.resetHostedTableForReservation(current)
                                             refreshTickets()
                                             onFinishSession()
                                         } finally {

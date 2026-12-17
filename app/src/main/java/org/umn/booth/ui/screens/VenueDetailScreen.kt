@@ -51,6 +51,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -58,6 +59,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import org.umn.booth.data.model.capacity
@@ -90,6 +94,14 @@ fun VenueDetailScreen(
 ) {
     LaunchedEffect(venueId) {
         viewModel.loadVenue(venueId)
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, venueId) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) viewModel.loadVenue(venueId)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val uiState by viewModel.uiState.collectAsState()
@@ -577,7 +589,6 @@ fun VenueDetailScreen(
                         title = tableSession.title,
                         hostName = tableSession.hostName,
                         hostRole = tableSession.hostRole,
-                        timeAgo = "Live now",
                         initials = tableSession.hostInitials,
                         seatsFilledText = "${tableSession.filledSeats} of ${tableSession.capacity()} Seats Filled",
                         filledAvatars = tableSession.members.map { it.initials },
@@ -606,7 +617,6 @@ private fun ActiveOpenTableCard(
     title: String,
     hostName: String,
     hostRole: String,
-    timeAgo: String,
     initials: String,
     seatsFilledText: String,
     filledAvatars: List<String>,
@@ -650,6 +660,7 @@ private fun ActiveOpenTableCard(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                if (!badge.equals("Published", ignoreCase = true)) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = badgeBg
@@ -662,6 +673,7 @@ private fun ActiveOpenTableCard(
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                         )
                     }
+                }
                     TextButton(
                         onClick = onJoinClick,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
@@ -719,21 +731,9 @@ private fun ActiveOpenTableCard(
                         maxLines = 1
                     )
                 }
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer
-                ) {
-                    Text(
-                        text = timeAgo,
-                        fontSize = 10.sp,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
-                    )
-                }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             Text(
                 text = seatsFilledText,

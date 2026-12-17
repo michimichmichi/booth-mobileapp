@@ -430,6 +430,16 @@ class BoothRepository(context: Context) {
         }
     }
 
+    suspend fun resetHostedTableForReservation(ticket: ReservationTicket) = withContext(Dispatchers.IO) {
+        val currentUser = SupabaseClient.currentUserId() ?: return@withContext
+        val hostedSession = dbHelper.getAllTableSessions().firstOrNull { session ->
+            session.hostUserId == currentUser &&
+                (ticket.venueId.isNullOrBlank() || session.venueId == ticket.venueId) &&
+                "${session.tableNumber} • ${session.locationArea}" == ticket.areaName
+        }
+        hostedSession?.let { updateTableStatus(it.id, "Available", "Table") }
+    }
+
     suspend fun updateTableTags(sessionId: String, tags: List<String>) = withContext(Dispatchers.IO) {
         dbHelper.updateTableTags(sessionId, tags)
         if (isOnline() && !SupabaseClient.updateTableTags(sessionId, tags)) {

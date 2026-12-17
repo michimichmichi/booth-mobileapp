@@ -113,6 +113,28 @@ fun ProfileScreen(
     var communityCount by remember { mutableStateOf<Int?>(null) }
     var savedVenues by remember { mutableStateOf<List<Venue>>(emptyList()) }
 
+    LaunchedEffect(SupabaseClient.currentUserId()) {
+        if (SupabaseClient.isAuthenticated()) {
+            SupabaseClient.getCurrentProfile()?.let { profile ->
+                val loadedName = profile.first.trim()
+                val loadedEmail = profile.second.trim()
+                val resolvedName = loadedName.ifBlank { userName }
+                val resolvedEmail = loadedEmail.ifBlank { userEmail }
+                if (resolvedName != userName || !resolvedEmail.equals(userEmail, ignoreCase = true)) {
+                    onAccountUpdated(resolvedName, resolvedEmail)
+                }
+            }
+            val avatarUrl = SupabaseClient.getCurrentProfileAvatarUrl()
+            if (!avatarUrl.isNullOrBlank()) {
+                val loadedBitmap = SupabaseClient.downloadImageBitmap(avatarUrl)
+                if (loadedBitmap != null) {
+                    displayedProfileBitmap = loadedBitmap
+                    onProfilePhotoUpdated(loadedBitmap)
+                }
+            }
+        }
+    }
+
     LaunchedEffect(showEditAccount) {
         if (showEditAccount) {
             editName = userName
