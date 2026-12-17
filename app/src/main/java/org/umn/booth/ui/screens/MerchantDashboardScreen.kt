@@ -86,10 +86,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.umn.booth.data.model.ReservationTicket
 import org.umn.booth.data.model.MenuItem
 import org.umn.booth.data.model.TableSession
-import org.umn.booth.data.location.GoogleMapsGeocoder
+import org.umn.booth.data.model.capacity
+import org.umn.booth.data.model.formatOperatingHours
+import org.umn.booth.data.model.normalizeTime
+import org.umn.booth.data.model.parseOperatingHours
+import org.umn.booth.data.location.LocationHelper
+import org.umn.booth.data.location.PhotonGeocoder
+import org.umn.booth.data.location.PhotonPlace
 import org.umn.booth.data.repository.BoothRepository
 import org.umn.booth.ui.components.InitialsAvatar
 import org.umn.booth.ui.components.OsmMapView
@@ -126,17 +133,17 @@ fun MerchantDashboardScreen(
     onLogout: () -> Unit = onNavigateBack
 ) {
     val context = LocalContext.current
+    val repository = remember { BoothRepository(context) }
     val merchantViewModel: MerchantDashboardViewModel = viewModel()
-    val merchantState by merchantViewModel.state.collectAsState()
     val scope = rememberCoroutineScope()
 
     var selectedTab by remember { mutableIntStateOf(0) }
     // Merchant navigation starts on the floor plan; the old Overview tab was removed.
     var bottomTab by remember { mutableIntStateOf(1) }
-    val venue = merchantState.venue
-    val tables = merchantState.tables
-    val orders = merchantState.orders
-    val menuItems = merchantState.menuItems
+    var venue by remember { mutableStateOf<org.umn.booth.data.model.Venue?>(null) }
+    var tables by remember { mutableStateOf<List<TableSession>>(emptyList()) }
+    var orders by remember { mutableStateOf<List<ReservationTicket>>(emptyList()) }
+    var menuItems by remember { mutableStateOf<List<MenuItem>>(emptyList()) }
     var scanMessage by remember { mutableStateOf<String?>(null) }
     var scannedCustomerPhotoUrl by remember { mutableStateOf<String?>(null) }
     var scannedCustomerLabel by remember { mutableStateOf<String?>(null) }
@@ -148,6 +155,13 @@ fun MerchantDashboardScreen(
     var showTableEditor by remember { mutableStateOf(false) }
     var showProfileEditor by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(true) }
+    var isSavingTable by remember { mutableStateOf(false) }
+    var isSavingMenu by remember { mutableStateOf(false) }
+    var isSavingProfile by remember { mutableStateOf(false) }
+    var menuEditorError by remember { mutableStateOf<String?>(null) }
+    var profileEditorError by remember { mutableStateOf<String?>(null) }
+    var pricingModeExpanded by remember { mutableStateOf(false) }
+    var pricingMode by remember { mutableStateOf("PER_HOUR") }
 
     val venueImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
@@ -707,6 +721,8 @@ fun MerchantDashboardScreen(
         var capacity by remember(showTableEditor) { mutableStateOf("") }
         var purpose by remember(showTableEditor) { mutableStateOf("") }
         var courtPrice by remember(showTableEditor) { mutableStateOf("") }
+        var availabilityStart by remember(showTableEditor) { mutableStateOf("") }
+        var availabilityEnd by remember(showTableEditor) { mutableStateOf("") }
         val isSportVenue = venue?.category?.contains("sport", ignoreCase = true) == true || venue?.category?.contains("padel", ignoreCase = true) == true
         AlertDialog(
             onDismissRequest = { if (!isSavingTable) showTableEditor = false },
@@ -860,11 +876,18 @@ fun MerchantDashboardScreen(
         var categoryMenuExpanded by remember(showProfileEditor, current.id) { mutableStateOf(false) }
         var address by remember(showProfileEditor, current.id) { mutableStateOf(current.address) }
         var hours by remember(showProfileEditor, current.id) { mutableStateOf(current.operatingHours) }
+        val parsedHours = remember(showProfileEditor, current.id) { parseOperatingHours(current.operatingHours) }
+        var openingHour by remember(showProfileEditor, current.id) { mutableStateOf(parsedHours.first) }
+        var closingHour by remember(showProfileEditor, current.id) { mutableStateOf(parsedHours.second) }
         var priceRange by remember(showProfileEditor, current.id) { mutableStateOf(current.priceRange) }
+        var priceMenuExpanded by remember(showProfileEditor, current.id) { mutableStateOf(false) }
         var latitude by remember(showProfileEditor, current.id) { mutableStateOf(current.latitude.toString()) }
         var longitude by remember(showProfileEditor, current.id) { mutableStateOf(current.longitude.toString()) }
         var isFindingLocation by remember(showProfileEditor, current.id) { mutableStateOf(false) }
         var locationMessage by remember(showProfileEditor, current.id) { mutableStateOf<String?>(null) }
+        var suggestions by remember(showProfileEditor, current.id) { mutableStateOf<List<PhotonPlace>>(emptyList()) }
+        var searchJob by remember(showProfileEditor, current.id) { mutableStateOf<Job?>(null) }
+        var reverseJob by remember(showProfileEditor, current.id) { mutableStateOf<Job?>(null) }
         val mapLat = latitude.toDoubleOrNull()
         val mapLng = longitude.toDoubleOrNull()
         val hasValidCoordinates = LocationHelper.isValidCoordinatePair(mapLat, mapLng)
@@ -1103,18 +1126,6 @@ fun MerchantDashboardScreen(
                     OutlinedButton(onClick = { venueImagePicker.launch("image/*") }, modifier = Modifier.fillMaxWidth()) {
                         Text("Upload venue photo")
                     }
-                    val mapPoint = LatLng(latitude.toDoubleOrNull() ?: current.latitude, longitude.toDoubleOrNull() ?: current.longitude)
-                    val camera = rememberCameraPositionState { position = CameraPosition.fromLatLngZoom(mapPoint, 15f) }
-                    LaunchedEffect(mapPoint) {
-                        camera.position = CameraPosition.fromLatLngZoom(mapPoint, 15f)
-                    }
-                    GoogleMap(
-                        modifier = Modifier.fillMaxWidth().height(160.dp),
-                        cameraPositionState = camera,
-                        properties = MapProperties(isBuildingEnabled = true),
-                        uiSettings = MapUiSettings(zoomControlsEnabled = false, mapToolbarEnabled = false)
-                    ) { Marker(state = MarkerState(position = mapPoint), title = name) }
-                    Text("Enter an address and tap Find location to place the venue automatically.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(

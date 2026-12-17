@@ -95,19 +95,29 @@ fun BoothNavGraph(
     navController: NavHostController = rememberNavController()
 ) {
     val context = LocalContext.current
+    val session = viewModel<BoothSessionViewModel>()
+    val repository = remember { BoothRepository(context) }
     var registeredUserInitials by remember { mutableStateOf("?") }
     var registeredUserName by remember { mutableStateOf("Your profile") }
     var registeredUserEmail by remember { mutableStateOf("") }
-    var userProfileBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    val userProfileBitmap = session.userProfileBitmap
     var pendingInviteCode by remember { mutableStateOf("") }
+    var pendingSignupName by rememberSaveable { mutableStateOf("") }
+    var pendingSignupEmail by rememberSaveable { mutableStateOf("") }
+    var pendingSignupPhone by rememberSaveable { mutableStateOf("") }
+    val pendingSignupPassword = session.pendingSignupPassword
+    val pendingSignupPhoto = session.pendingSignupPhoto
+    val isCompletingRegistration = session.isCompletingRegistration
+    val completionError = session.completionError
+    var splashHandled by remember { mutableStateOf(false) }
+    var syncStatus by remember { mutableStateOf(repository.syncStatusLabel()) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
         while (true) {
-            syncStatus = syncRepository.syncStatusLabel()
+            syncStatus = repository.syncStatusLabel()
             delay(5_000)
         }
     }
-    val repository = remember { BoothRepository(context) }
     val sessionRefresh = remember { CompletableDeferred<Boolean>() }
 
     fun clearPendingSignup() {

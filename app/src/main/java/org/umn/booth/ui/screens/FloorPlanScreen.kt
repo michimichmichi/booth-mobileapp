@@ -510,7 +510,8 @@ fun FloorPlanScreen(
                                 }
                             }
 
-                            // 4 Seats arranged around the table
+                            val seatCount = capacityFor(currentSession)
+                            // Seats arranged around the table
                             val seatPositions = listOf(
                                 Alignment.TopCenter,
                                 Alignment.CenterEnd,
@@ -518,17 +519,14 @@ fun FloorPlanScreen(
                                 Alignment.CenterStart
                             )
 
-                            (1..4).forEach { seatNum ->
+                            (1..seatCount).forEach { seatNum ->
                                 val member = currentSession.members.getOrNull(seatNum - 1)
                                 val isOccupied = member != null
                                 val isSelectedByMe = selectedSeatNumber == seatNum
-                                val angle = (-90.0 + 360.0 * (seatNum - 1) / seatCount) * PI / 180.0
-                                val x = centerX + radiusX * cos(angle).toFloat()
-                                val y = centerY + radiusY * sin(angle).toFloat()
 
                                 Box(
                                     modifier = Modifier
-                                        .align(seatPositions[seatNum - 1])
+                                        .align(seatPositions[(seatNum - 1) % seatPositions.size])
                                         .padding(10.dp)
                                         .size(42.dp)
                                         .clip(CircleShape)
@@ -578,8 +576,6 @@ fun FloorPlanScreen(
                                         )
                                     }
                                 }
-                                        }
-                                    }
                                 }
                             }
                         }
@@ -595,11 +591,16 @@ fun FloorPlanScreen(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
 
-                        Row(
+                        Column(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            (1..currentSession.totalSeats).forEach { seatNum ->
+                            (1..capacityFor(currentSession)).toList().chunked(4).forEach { seatRow ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                seatRow.forEach { seatNum ->
                                 val member = currentSession.members.getOrNull(seatNum - 1)
                                 val isOccupied = member != null
                                 val isSelected = selectedSeatNumber == seatNum
@@ -640,7 +641,6 @@ fun FloorPlanScreen(
                                     repeat(4 - seatRow.size) {
                                         Spacer(modifier = Modifier.weight(1f))
                                     }
-                                }
                                 }
                                 }
                             }
