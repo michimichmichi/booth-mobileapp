@@ -65,8 +65,6 @@ import android.content.ClipboardManager
 import kotlinx.coroutines.launch
 import org.umn.booth.data.network.SupabaseClient
 import org.umn.booth.data.repository.BoothRepository
-import org.umn.booth.data.model.TableSession
-import org.umn.booth.data.model.capacity
 import org.umn.booth.ui.components.InitialsAvatar
 import org.umn.booth.ui.theme.BoothPrimary
 import org.umn.booth.ui.theme.BoothSuccess
@@ -83,11 +81,6 @@ data class JoinedCommunity(
     val circleType: String,
     val memberCount: Int,
     val nextSession: String
-)
-
-private data class UpcomingCommunitySession(
-    val community: JoinedCommunity,
-    val session: TableSession
 )
 
 @Composable
@@ -111,7 +104,6 @@ fun CommunityScreen(
     val scope = rememberCoroutineScope()
 
     val joinedCommunities = remember { mutableStateListOf<JoinedCommunity>() }
-    var upcomingSessions by remember { mutableStateOf<List<UpcomingCommunitySession>>(emptyList()) }
 
     suspend fun redeemInviteCode(rawCode: String) {
         if (isJoining) return
@@ -179,14 +171,6 @@ fun CommunityScreen(
             redeemInviteCode(initialInviteCode)
         }
         onInviteCodeConsumed()
-    }
-
-    LaunchedEffect(joinedCommunities.size) {
-        upcomingSessions = joinedCommunities.mapNotNull { community ->
-            repository.getTableSessionById(community.tableSessionId)?.let { session ->
-                UpcomingCommunitySession(community, session)
-            }
-        }
     }
 
     Scaffold(
@@ -387,26 +371,6 @@ fun CommunityScreen(
                 }
             }
 
-            if (upcomingSessions.isNotEmpty()) {
-                item {
-                    Text(
-                        text = "Upcoming Community Sessions",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-                items(upcomingSessions) { upcoming ->
-                    UpcomingSessionCard(
-                        upcoming = upcoming,
-                        onOpenSession = {
-                            val target = upcoming.community.venueId.ifBlank { upcoming.session.venueId }
-                            if (target.isNotBlank()) onCommunityTableClick(target)
-                        }
-                    )
-                }
-            }
-
             items(joinedCommunities) { community ->
                 CommunityItemCard(
                     community = community,
@@ -417,64 +381,6 @@ fun CommunityScreen(
                 )
             }
 
-        }
-    }
-}
-
-@Composable
-private fun UpcomingSessionCard(
-    upcoming: UpcomingCommunitySession,
-    onOpenSession: () -> Unit
-) {
-    val community = upcoming.community
-    val session = upcoming.session
-    val remaining = (session.capacity() - session.filledSeats).coerceAtLeast(0)
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f))
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(community.name, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                    Text(community.venueName, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surface) {
-                    Text(
-                        text = if (remaining > 0) "$remaining spots left" else "Full",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (remaining > 0) BoothSuccess else MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                InitialsAvatar(initials = community.hostInitials, size = 28.dp, backgroundColor = BoothPrimary)
-                Spacer(modifier = Modifier.width(8.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Host: ${community.hostName}", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
-                    Text("${community.nextSession} • ${session.filledSeats}/${session.capacity()} joined", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Button(
-                    onClick = onOpenSession,
-                    enabled = remaining > 0,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                    modifier = Modifier.height(34.dp),
-                    shape = RoundedCornerShape(9.dp)
-                ) {
-                    Text("View table", fontSize = 11.sp)
-                }
-            }
         }
     }
 }
