@@ -91,6 +91,7 @@ fun ProfileScreen(
     onReservationsClick: () -> Unit,
     onCommunityClick: () -> Unit,
     onFriendsClick: () -> Unit = {},
+    onSavedVenueClick: (String) -> Unit = {},
     onSignOutClick: () -> Unit,
     onAccountUpdated: (String, String) -> Unit = { _, _ -> },
     onProfilePhotoUpdated: (Bitmap) -> Unit = {},
@@ -483,7 +484,13 @@ fun ProfileScreen(
                     } else {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             savedVenues.forEach { venue ->
-                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onSavedVenueClick(venue.id) }
+                                        .padding(vertical = 2.dp)
+                                ) {
                                     AsyncImage(model = venue.imageUrl ?: venue.imageRes, contentDescription = venue.name, contentScale = ContentScale.Crop, modifier = Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)))
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {

@@ -614,6 +614,9 @@ fun BoothNavGraph(
                 onReservationsClick = { navigateBottomTab(Screen.ReservationPass.route) },
                 onCommunityClick = { navigateBottomTab(Screen.Community.route) },
                 onFriendsClick = { navigateBottomTab(Screen.Friends.route) },
+                onSavedVenueClick = { venueId ->
+                    navController.navigate(Screen.VenueDetail.createRoute(venueId))
+                },
                 onAccountUpdated = { name, email ->
                     registeredUserName = name
                     registeredUserEmail = email
