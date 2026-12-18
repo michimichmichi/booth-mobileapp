@@ -54,6 +54,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import android.Manifest
+import android.app.Activity
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.ActivityCompat
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -113,7 +118,18 @@ fun FriendsScreen(
         }
     }
 
-    LaunchedEffect(Unit) { reloadFriends() }
+    LaunchedEffect(Unit) {
+        if (repository.isOnline()) reloadFriends()
+    }
+    LaunchedEffect(Unit) {
+        val activity = context as? Activity
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            activity != null &&
+            androidx.core.content.ContextCompat.checkSelfPermission(activity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 4202)
+        }
+    }
     LaunchedEffect(pendingTableSessionId) {
         inviteTableSession = pendingTableSessionId?.let { repository.getTableSessionById(it) }
         inviteTableVenueName = inviteTableSession?.let { repository.getVenueById(it.venueId)?.name }.orEmpty()
@@ -285,13 +301,17 @@ fun FriendsScreen(
                                     isCreatingInvite = true
                                     scope.launch {
                                         try {
-                                            val code = repository.createFriendInvite(userEmail.ifBlank { userInitials })
-                                            if (code != null) {
-                                                friendInviteCode = code
-                                                invitePrefs.edit().putString(invitePrefKey, code).apply()
-                                                message = null
+                                            if (!repository.isOnline()) {
+                                                message = "Offline"
                                             } else {
-                                                message = "Couldn’t create an invite code. Try again."
+                                                val code = repository.createFriendInvite(userEmail.ifBlank { userInitials })
+                                                if (code != null) {
+                                                    friendInviteCode = code
+                                                    invitePrefs.edit().putString(invitePrefKey, code).apply()
+                                                    message = null
+                                                } else {
+                                                    message = "Couldn’t create an invite code. Try again."
+                                                }
                                             }
                                         } finally {
                                             isCreatingInvite = false

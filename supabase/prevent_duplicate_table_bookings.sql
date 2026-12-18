@@ -1,5 +1,4 @@
 -- Run once after table_sessions is installed.
--- Enforces one seat per user per open table.
 create or replace function public.book_table_session(
   p_session_id text,
   p_seat_number integer,

@@ -1,5 +1,4 @@
--- Optional demo data.
--- Run schema.sql first.
+-- Optional demo data. Run schema.sql first.
 
 insert into public.venues
   (id, name, category, address, distance_km, rating, review_count, price_range,
@@ -87,8 +86,7 @@ values
 on conflict (id) do update set
   name = excluded.name, member_count = excluded.member_count, next_session = excluded.next_session;
 
--- Create the users in Supabase Auth first.
--- Passwords are not stored here.
+-- Create users in Supabase Auth first.
 insert into public.merchant_accounts (user_id, venue_id, role)
 select u.id, v.venue_id, 'manager'
 from (values

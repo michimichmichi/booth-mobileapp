@@ -1,4 +1,4 @@
--- Keep ended communities after a host ends a session.
+-- Keep ended communities after the session ends.
 
 create or replace function public.create_community_for_hosted_table()
 returns trigger

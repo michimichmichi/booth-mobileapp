@@ -1,5 +1,4 @@
--- Stores the merchant business type.
--- Does not modify existing data.
+-- Add merchant business type.
 alter table public.merchant_accounts
     add column if not exists business_type text not null default 'RESTAURANT';
 

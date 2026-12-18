@@ -173,6 +173,7 @@ fun CommunityScreen(
     }
 
     LaunchedEffect(Unit) {
+        if (!repository.isOnline()) return@LaunchedEffect
         repository.getVenues()
         repository.getJoinedCommunityIds().forEach { id ->
             repository.getCommunityById(id)?.let { community ->

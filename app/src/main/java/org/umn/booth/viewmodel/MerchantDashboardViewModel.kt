@@ -34,7 +34,7 @@ class MerchantDashboardViewModel(application: Application) : AndroidViewModel(ap
             repository.getVenues()
             val currentVenue = repository.getVenueById(venueId)
             val tables = repository.getTableSessionsForVenue(venueId)
-            val orders = currentVenue?.let { repository.getReservationsForVenue(it.name) }.orEmpty()
+            val orders = currentVenue?.let { repository.getReservationsForVenue(it.id) }.orEmpty()
             val menu = repository.getMenuItemsForVenue(venueId)
             _state.value = MerchantDashboardState(
                 venue = currentVenue,

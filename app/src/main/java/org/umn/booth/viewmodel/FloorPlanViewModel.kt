@@ -15,6 +15,7 @@ import org.umn.booth.data.model.TableSession
 import org.umn.booth.data.model.Venue
 import org.umn.booth.data.model.capacity
 import org.umn.booth.data.model.firstFreeSeat
+import org.umn.booth.data.model.isGameCategory
 import org.umn.booth.data.model.isSportCategory
 import org.umn.booth.data.repository.BoothRepository
 import org.umn.booth.data.repository.PendingBooking
@@ -158,6 +159,7 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 return@launch
             }
             val sportSession = currentSession.isSport || isSportCategory(venue.category)
+            val hourlySession = sportSession || isGameCategory(venue.category)
             val requestedLimit = sportPlayerLimit ?: currentSession.playerLimit
             val effectiveSportLimit = if (sportSession && requestedLimit > 0) {
                 requestedLimit.coerceAtMost(currentSession.totalSeats.coerceAtLeast(1))
@@ -177,7 +179,7 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
             val itemsList = state.menuItems.filter { (state.quantities[it.id] ?: 0) > 0 }
                 .map { "${state.quantities[it.id]}x ${it.name}" }
             val summary = if (itemsList.isNotEmpty()) itemsList.joinToString(", ") else "Seat booking (no pre-order)"
-            val courtCharge = if (sportSession && currentSession.courtPrice > 0) {
+            val courtCharge = if (hourlySession && currentSession.courtPrice > 0) {
                 if (currentSession.pricingMode == "PER_PERSON" || currentSession.hostUserId == null) currentSession.courtPrice else 0
             } else 0
             val ticket = ReservationTicket(
@@ -188,7 +190,7 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 assignedSeat = "Seat #$selectedSeatNumber",
                 isPaid = false,
                 totalAmount = state.subtotal + courtCharge,
-                itemsSummary = if (courtCharge > 0) "$summary · Court booking Rp ${String.format("%,d", courtCharge).replace(',', '.')}" else summary,
+                itemsSummary = if (courtCharge > 0) "$summary · ${if (sportSession) "Court" else "Game place"} booking Rp ${String.format("%,d", courtCharge).replace(',', '.')}" else summary,
                 userId = currentUserId,
                 venueId = state.venue?.id ?: currentSession.venueId
             )

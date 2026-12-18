@@ -19,10 +19,12 @@ class BoothSyncWorker(
         SupabaseClient.initialize(applicationContext)
         val repository = BoothRepository(applicationContext)
         return try {
+            SupabaseClient.refreshSession()
             val pendingBefore = repository.pendingSyncCount()
             repository.syncPendingChanges()
             val pendingAfter = repository.pendingSyncCount()
             if (pendingBefore > 0 && pendingAfter == 0) notifySyncComplete()
+            InvitationNotificationManager.notifyPending(applicationContext, repository.getPendingTableInvitations())
             Result.success()
         } catch (_: Exception) {
             if (runAttemptCount < 3) Result.retry() else Result.failure()
@@ -39,7 +41,7 @@ class BoothSyncWorker(
             NotificationManagerCompat.from(applicationContext).notify(
                 4101,
                 NotificationCompat.Builder(applicationContext, channelId)
-                    .setSmallIcon(org.umn.booth.R.drawable.ic_launcher_foreground)
+                    .setSmallIcon(org.umn.booth.R.drawable.ic_booth_logo_white)
                     .setContentTitle("BOOTH data synced")
                     .setContentText("Your offline changes are now saved online.")
                     .setAutoCancel(true)

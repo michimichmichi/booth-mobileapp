@@ -68,7 +68,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
-import org.umn.booth.data.network.SupabaseClient
 import org.umn.booth.data.model.Venue
 import org.umn.booth.data.repository.BoothRepository
 import coil.compose.AsyncImage
@@ -112,9 +111,9 @@ fun ProfileScreen(
     var communityCount by remember { mutableStateOf<Int?>(null) }
     var savedVenues by remember { mutableStateOf<List<Venue>>(emptyList()) }
 
-    LaunchedEffect(SupabaseClient.currentUserId()) {
-        if (SupabaseClient.isAuthenticated()) {
-            SupabaseClient.getCurrentProfile()?.let { profile ->
+    LaunchedEffect(repository.currentUserId()) {
+        if (repository.isAuthenticated()) {
+            repository.getCurrentProfile()?.let { profile ->
                 val loadedName = profile.first.trim()
                 val loadedEmail = profile.second.trim()
                 val resolvedName = loadedName.ifBlank { userName }
@@ -123,9 +122,9 @@ fun ProfileScreen(
                     onAccountUpdated(resolvedName, resolvedEmail)
                 }
             }
-            val avatarUrl = SupabaseClient.getCurrentProfileAvatarUrl()
+            val avatarUrl = repository.getCurrentProfileAvatarUrl()
             if (!avatarUrl.isNullOrBlank()) {
-                val loadedBitmap = SupabaseClient.downloadImageBitmap(avatarUrl)
+                val loadedBitmap = repository.downloadImageBitmap(avatarUrl)
                 if (loadedBitmap != null) {
                     displayedProfileBitmap = loadedBitmap
                     onProfilePhotoUpdated(loadedBitmap)
@@ -142,12 +141,12 @@ fun ProfileScreen(
     }
 
     LaunchedEffect(userEmail) {
-        if (SupabaseClient.isAuthenticated()) {
+        if (repository.isAuthenticated()) {
             val venues = repository.getVenues()
             val savedIds = org.umn.booth.data.local.savedVenuesPrefs(context).all
                 .filterValues { it == true }.keys
             savedVenues = venues.filter { it.id in savedIds }
-            val userId = SupabaseClient.currentUserId()
+            val userId = repository.currentUserId()
             joinedTablesCount = repository.getAllReservations().count {
                 it.status != "CANCELLED" && (userId == null || it.userId == userId)
             }
@@ -186,11 +185,13 @@ fun ProfileScreen(
                         }
                         if (!comparison.isMatch) {
                             profileMessage = "Photo not changed. The face does not match your registered profile."
+                        } else if (!repository.isOnline()) {
+                            profileMessage = "Offline"
                         } else {
                             val imageUrl = withContext(Dispatchers.IO) {
-                                SupabaseClient.uploadProfileImage(userEmail, candidate)
+                                repository.uploadProfileImage(userEmail, candidate)
                             }
-                            if (imageUrl != null && SupabaseClient.saveProfileAvatar(imageUrl)) {
+                            if (imageUrl != null && repository.saveProfileAvatar(imageUrl)) {
                                 displayedProfileBitmap = candidate
                                 onProfilePhotoUpdated(candidate)
                                 profileMessage = "Profile photo updated after face matching."
@@ -574,9 +575,13 @@ fun ProfileScreen(
                             profileMessage = "Enter a valid email address."
                             return@Button
                         }
+                        if (!repository.isOnline()) {
+                            profileMessage = "Offline"
+                            return@Button
+                        }
                         isSavingAccount = true
                         scope.launch {
-                            val saved = SupabaseClient.updateCurrentProfile(editName.trim(), editEmail.trim())
+                            val saved = repository.updateCurrentProfile(editName.trim(), editEmail.trim())
                             isSavingAccount = false
                             if (saved) {
                                 onAccountUpdated(editName.trim(), editEmail.trim())

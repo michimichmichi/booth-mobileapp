@@ -1,6 +1,5 @@
--- Destructive: removes BOOTH application data.
--- Run only in the intended project.
--- Remove Auth users and Storage files separately.
+-- Destructive: removes BOOTH data.
+-- Run only in the test project.
 
 begin;
 

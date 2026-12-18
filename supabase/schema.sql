@@ -1,5 +1,4 @@
--- Run in Supabase SQL Editor.
--- Keep RLS enabled for the public client.
+-- Run in Supabase.
 
 insert into storage.buckets (id, name, public)
 values ('profile-images', 'profile-images', true)
@@ -601,5 +600,19 @@ grant execute on function public.claim_next_merchant_venue() to authenticated;
 grant execute on function public.create_merchant_venue(text, text) to authenticated;
 grant execute on function public.book_table_session(text, integer, text, text) to authenticated;
 
+create or replace function public.get_my_merchant_account()
+returns table(venue_id text, business_type text)
+language sql
+security definer
+set search_path = public
+as $$
+  select m.venue_id, m.business_type
+  from public.merchant_accounts m
+  where m.user_id = auth.uid()
+  limit 1;
+$$;
+
+revoke all on function public.get_my_merchant_account() from public;
+grant execute on function public.get_my_merchant_account() to authenticated;
+
 -- Add real venues through the dashboard.
--- Never store a service-role key in the app.

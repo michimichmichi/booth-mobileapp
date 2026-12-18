@@ -62,7 +62,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
 import org.umn.booth.data.repository.BoothRepository
-import org.umn.booth.data.network.SupabaseClient
+import org.umn.booth.data.repository.AuthRepository
 import org.umn.booth.data.model.MerchantBusinessType
 import org.umn.booth.ui.theme.BoothPrimary
 import org.umn.booth.ui.theme.BoothSuccess
@@ -81,6 +81,7 @@ fun MerchantLoginScreen(
     onLoginSuccess: (org.umn.booth.data.network.MerchantAccountInfo?) -> Unit
 ) {
     val context = LocalContext.current
+    val authRepository = remember { AuthRepository() }
     var emailInput by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var passwordInput by remember { mutableStateOf("") }
     var fullNameInput by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
@@ -237,37 +238,37 @@ fun MerchantLoginScreen(
                                 formMessage = "Enter your name, a valid email, and a password of at least 6 characters."
                                 return@launch
                             }
-                            SupabaseClient.signOut()
+                            authRepository.signOut()
                             val valid = if (signup) {
-                                SupabaseClient.signUp(email, passwordInput, fullNameInput, "")
+                                authRepository.signUp(email, passwordInput, fullNameInput, "")
                             } else {
-                                SupabaseClient.signIn(email, passwordInput)
+                                authRepository.signIn(email, passwordInput)
                             }
                             if (valid) {
-                                if (!SupabaseClient.isAuthenticated()) {
+                                if (!authRepository.isAuthenticated()) {
                                     formMessage = "Account created. Check your email to verify it, then sign in."
                                     isSignUp = false
                                     return@launch
                                 }
                                 val merchantAccount = if (signup) {
-                                    val venueId = SupabaseClient.createMerchantVenue(fullNameInput, businessType) ?: ""
+                                    val venueId = authRepository.createMerchantVenue(fullNameInput, businessType) ?: ""
                                     val selectedType = MerchantBusinessType.entries.firstOrNull { it.storageValue == businessType }
                                         ?: MerchantBusinessType.RESTAURANT
                                     if (venueId.isBlank()) null else org.umn.booth.data.network.MerchantAccountInfo(venueId, selectedType)
                                 } else {
-                                    SupabaseClient.getLinkedMerchantAccount()
+                                    authRepository.getMerchantAccount()
                                 }
                                 if (signup && merchantAccount == null) {
-                                    SupabaseClient.signOut()
+                                    authRepository.signOut()
                                     formMessage = "No unassigned branch is available yet."
                                 } else if (!signup || merchantAccount != null) {
                                     onLoginSuccess(merchantAccount)
                                 } else {
-                                    SupabaseClient.signOut()
+                                    authRepository.signOut()
                                     formMessage = "This account could not be identified."
                                 }
                             } else {
-                                val authError = SupabaseClient.lastAuthError.orEmpty()
+                                val authError = authRepository.lastAuthError.orEmpty()
                                 if (signup && (authError.contains("rate", ignoreCase = true) || authError.contains("too many", ignoreCase = true) || authError.contains("exceeded", ignoreCase = true))) {
                                     isSignUp = false
                                     formMessage = "Signup email limit reached. Try signing in with this email, or wait before creating another account."

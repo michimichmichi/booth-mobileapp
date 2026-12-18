@@ -1,6 +1,5 @@
 -- Destructive: clears BOOTH data but keeps the schema.
 -- Run only in the test project.
--- Remove Auth users and Storage files separately.
 
 begin;
 

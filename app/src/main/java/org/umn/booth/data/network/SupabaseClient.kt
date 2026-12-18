@@ -102,6 +102,25 @@ object SupabaseClient {
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { null }
     }
 
+    suspend fun saveFcmToken(token: String): Boolean {
+        val userId = currentUserId() ?: return false
+        if (!isConfigured() || token.isBlank()) return false
+        return try {
+            val response = httpClient.post("$supabaseUrl/rest/v1/user_device_tokens?on_conflict=token") {
+                header("apikey", supabaseAnonKey)
+                header("Authorization", "Bearer ${bearerToken()}")
+                header("Prefer", "resolution=merge-duplicates,return=minimal")
+                contentType(ContentType.Application.Json)
+                setBody(JSONObject().apply {
+                    put("user_id", userId)
+                    put("token", token)
+                    put("platform", "android")
+                }.toString())
+            }
+            response.status.value in 200..299
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { false }
+    }
+
     suspend fun updateCurrentProfile(fullName: String, email: String): Boolean {
         val userId = currentUserId() ?: return false
         val trimmedEmail = email.trim()
@@ -276,6 +295,27 @@ object SupabaseClient {
         val userId = authPrefs?.getString("user_id", null) ?: return null
         if (!isConfigured()) return null
         return try {
+            val rpcResponse = httpClient.post("$supabaseUrl/rest/v1/rpc/get_my_merchant_account") {
+                header("apikey", supabaseAnonKey)
+                header("Authorization", "Bearer ${bearerToken()}")
+                contentType(ContentType.Application.Json)
+                setBody("{}")
+            }
+            if (rpcResponse.status.value in 200..299) {
+                val rpcRows = JSONArray(rpcResponse.bodyAsText())
+                if (rpcRows.length() > 0) {
+                    val row = rpcRows.getJSONObject(0)
+                    val rpcVenueId = row.optString("venue_id")
+                    if (rpcVenueId.isNotBlank()) {
+                        val rpcType = row.optString("business_type", MerchantBusinessType.RESTAURANT.storageValue)
+                        return MerchantAccountInfo(
+                            venueId = rpcVenueId,
+                            businessType = MerchantBusinessType.entries.firstOrNull { it.storageValue == rpcType }
+                                ?: MerchantBusinessType.RESTAURANT
+                        )
+                    }
+                }
+            }
             val response = httpClient.get("$supabaseUrl/rest/v1/merchant_accounts?user_id=eq.$userId&select=venue_id,business_type&limit=1") {
                 header("apikey", supabaseAnonKey); header("Authorization", "Bearer ${bearerToken()}")
             }
@@ -817,11 +857,16 @@ object SupabaseClient {
                 true
             } else {
                 val body = response.bodyAsText()
-                lastTableInvitationError = runCatching {
+                val serverMessage = runCatching {
                     JSONObject(body).optString("message")
                         .ifBlank { JSONObject(body).optString("details") }
-                }.getOrNull()?.takeIf { it.isNotBlank() }
-                    ?: "Invitation was rejected by Supabase (${response.status.value})."
+                }.getOrNull().orEmpty()
+                lastTableInvitationError = if (serverMessage.contains("row-level security", ignoreCase = true)) {
+                    "Invite an accepted friend from your active table."
+                } else {
+                    serverMessage.takeIf { it.isNotBlank() }
+                        ?: "Couldn’t send the invitation."
+                }
                 false
             }
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { false }

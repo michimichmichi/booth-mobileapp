@@ -121,6 +121,9 @@ fun normalizeIndonesianPhone(phone: String): String? {
 fun isSportCategory(category: String): Boolean =
     listOf("sport", "padel", "badminton", "tennis").any { category.contains(it, ignoreCase = true) }
 
+fun isGameCategory(category: String): Boolean =
+    listOf("game", "board", "mahjong").any { category.contains(it, ignoreCase = true) }
+
 fun TableSession.capacity(): Int {
     val seats = totalSeats.coerceAtLeast(1)
     return if (isSport && playerLimit > 0) playerLimit.coerceIn(1, seats) else seats

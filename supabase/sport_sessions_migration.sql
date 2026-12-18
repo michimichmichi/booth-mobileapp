@@ -1,5 +1,5 @@
 -- Run once after the existing schema.
--- Merchants own court_price; customers own player_limit.
+-- Merchants set court price; customers set player limit.
 
 alter table public.table_sessions
   add column if not exists is_sport boolean not null default false,

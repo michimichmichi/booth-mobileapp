@@ -1,11 +1,19 @@
 package org.umn.booth
 
+import android.Manifest
 import android.os.Bundle
+import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.google.firebase.messaging.FirebaseMessaging
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
@@ -25,6 +33,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import org.umn.booth.navigation.BoothNavGraph
 import org.umn.booth.data.network.SupabaseClient
+import org.umn.booth.data.repository.BoothRepository
+import org.umn.booth.data.sync.InvitationNotificationManager
 import org.umn.booth.ui.screens.ExploreScreen
 import org.umn.booth.ui.screens.FaceVerificationScreen
 import org.umn.booth.ui.screens.FloorPlanScreen
@@ -42,9 +52,24 @@ class MainActivity : ComponentActivity() {
         SupabaseClient.initialize(this)
         scheduleBackgroundSync()
         lifecycleScope.launch {
-            SupabaseClient.refreshSession()
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
+                    if (task.isSuccessful) {
+                        lifecycleScope.launch { SupabaseClient.saveFcmToken(task.result) }
+                    }
+                }
+                while (true) {
+                    SupabaseClient.refreshSession()
+                    InvitationNotificationManager.notifyPending(
+                        this@MainActivity,
+                        BoothRepository(this@MainActivity).getPendingTableInvitations()
+                    )
+                    delay(30_000)
+                }
+            }
         }
         enableEdgeToEdge()
+        requestNotificationPermission()
         setContent {
             val systemDark = isSystemInDarkTheme()
             var darkTheme by rememberSaveable { mutableStateOf(systemDark) }
@@ -71,6 +96,14 @@ class MainActivity : ComponentActivity() {
             ExistingPeriodicWorkPolicy.KEEP,
             request
         )
+    }
+
+    private fun requestNotificationPermission() {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 4202)
+        }
     }
 }
 

@@ -94,6 +94,7 @@ import org.umn.booth.data.model.capacity
 import org.umn.booth.data.model.formatOperatingHours
 import org.umn.booth.data.model.normalizeTime
 import org.umn.booth.data.model.parseOperatingHours
+import org.umn.booth.data.model.isGameCategory
 import org.umn.booth.data.model.isSportCategory
 import org.umn.booth.data.location.LocationHelper
 import org.umn.booth.data.location.PhotonGeocoder
@@ -195,7 +196,7 @@ fun MerchantDashboardScreen(
             repository.getVenues()
             val currentVenue = repository.getVenueById(venueId)
             val venueTables = repository.getTableSessionsForVenue(venueId)
-            val venueOrders = currentVenue?.let { repository.getReservationsForVenue(it.name) } ?: emptyList()
+            val venueOrders = currentVenue?.let { repository.getReservationsForVenue(it.id) } ?: emptyList()
             val venueMenu = repository.getMenuItemsForVenue(venueId)
             venue = currentVenue
             tables = venueTables
@@ -725,15 +726,17 @@ fun MerchantDashboardScreen(
         var availabilityEnd by remember(showTableEditor) { mutableStateOf("") }
         var tableEditorError by remember(showTableEditor) { mutableStateOf<String?>(null) }
         val isSportVenue = venue?.category?.let(::isSportCategory) == true
+        val isGameVenue = venue?.category?.let(::isGameCategory) == true
+        val isHourlyVenue = isSportVenue || isGameVenue
         AlertDialog(
             onDismissRequest = { if (!isSavingTable) showTableEditor = false },
             title = { Text("Add floor-plan space") },
             text = {
                 Column(modifier = Modifier.imePadding().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(tableName, { tableName = it; tableEditorError = null }, label = { Text(if (isSportVenue) "Court name or number" else "Table name or number") }, singleLine = true)
+                    OutlinedTextField(tableName, { tableName = it; tableEditorError = null }, label = { Text(when { isSportVenue -> "Court name or number"; isGameVenue -> "Game place name or number"; else -> "Table name or number" }) }, singleLine = true)
                     OutlinedTextField(location, { location = it; tableEditorError = null }, label = { Text("Area / location") }, placeholder = { Text("e.g. Main floor") }, singleLine = true)
                     OutlinedTextField(capacity, { capacity = it.filter(Char::isDigit) }, label = { Text("Capacity") }, placeholder = { Text("e.g. 4") }, singleLine = true)
-                    if (isSportVenue) {
+                    if (isHourlyVenue) {
                         Box {
                             OutlinedButton(onClick = { pricingModeExpanded = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp)) {
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -746,7 +749,7 @@ fun MerchantDashboardScreen(
                                 DropdownMenuItem(text = { Text("Price per person") }, onClick = { pricingMode = "PER_PERSON"; pricingModeExpanded = false })
                             }
                         }
-                        OutlinedTextField(courtPrice, { courtPrice = it.filter(Char::isDigit) }, label = { Text("${if (pricingMode == "PER_PERSON") "Price per person" else "Court price per hour"} (IDR)") }, singleLine = true)
+                        OutlinedTextField(courtPrice, { courtPrice = it.filter(Char::isDigit) }, label = { Text("${if (pricingMode == "PER_PERSON") "Price per person" else if (isGameVenue) "Game place price per hour" else "Court price per hour"} (IDR)") }, singleLine = true)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(availabilityStart, { availabilityStart = it.filter { c -> c.isDigit() || c == ':' }.take(5) }, label = { Text("Start time") }, placeholder = { Text("13:00") }, singleLine = true, modifier = Modifier.weight(1f))
                             OutlinedTextField(availabilityEnd, { availabilityEnd = it.filter { c -> c.isDigit() || c == ':' }.take(5) }, label = { Text("End time") }, placeholder = { Text("14:00") }, singleLine = true, modifier = Modifier.weight(1f))
@@ -765,14 +768,14 @@ fun MerchantDashboardScreen(
             confirmButton = {
                 Button(onClick = {
                     if (isSavingTable) return@Button
-                    val resolvedTableName = tableName.trim().ifBlank { "${if (isSportVenue) "Court" else "Table"} ${tables.size + 1}" }
+                    val resolvedTableName = tableName.trim().ifBlank { "${when { isSportVenue -> "Court"; isGameVenue -> "Game place"; else -> "Table" }} ${tables.size + 1}" }
                     val resolvedLocation = location.trim().ifBlank { "Main floor" }
                     val duplicateExists = tables.any {
                         it.tableNumber.trim().equals(resolvedTableName, ignoreCase = true) &&
                             it.locationArea.trim().equals(resolvedLocation, ignoreCase = true)
                     }
                     if (duplicateExists) {
-                        tableEditorError = "This ${if (isSportVenue) "court" else "table"} already exists in $resolvedLocation. Use a different number or area."
+                        tableEditorError = "This ${when { isSportVenue -> "court"; isGameVenue -> "game place"; else -> "table" }} already exists in $resolvedLocation. Use a different number or area."
                         return@Button
                     }
                     isSavingTable = true
@@ -781,7 +784,7 @@ fun MerchantDashboardScreen(
                         venueId = venueId,
                         tableNumber = resolvedTableName,
                         locationArea = resolvedLocation,
-                        title = if (isSportVenue) "Court" else "Table",
+                        title = when { isSportVenue -> "Court"; isGameVenue -> "Game place"; else -> "Table" },
                         circleType = "Available",
                         hostName = "",
                         hostRole = "Waiting for first booker",

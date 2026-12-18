@@ -69,6 +69,7 @@ import org.umn.booth.data.model.TableSession
 import org.umn.booth.data.model.capacity
 import org.umn.booth.data.model.isSportCategory
 import org.umn.booth.data.model.memberAtSeat
+import org.umn.booth.data.model.isGameCategory
 import org.umn.booth.data.network.SupabaseClient
 import org.umn.booth.ui.components.InitialsAvatar
 import org.umn.booth.ui.theme.BoothPrimary
@@ -121,6 +122,8 @@ fun FloorPlanScreen(
     var activityDescription by remember { mutableStateOf("") }
     var sportPlayerLimit by remember { mutableStateOf("") }
     val isSportSession = currentSession.isSport || currentVenue.category.contains("sport", ignoreCase = true) || currentVenue.category.contains("padel", ignoreCase = true)
+    val isGameSession = isGameCategory(currentVenue.category)
+    val isHourlySession = isSportSession || isGameSession
     val zones = listOf("All Zones", "Glasshouse", "Indoor Lounge", "Outdoor Canopy")
 
     val subtotal = uiState.subtotal
@@ -172,11 +175,19 @@ fun FloorPlanScreen(
                                 fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            if (currentSession.isSport && currentSession.courtPrice > 0) {
+                            if (isHourlySession && currentSession.courtPrice > 0) {
                                 val players = (currentSession.filledSeats + 1).coerceAtLeast(1)
-                                val share = (currentSession.courtPrice + players - 1) / players
+                                val displayedPrice = if (currentSession.pricingMode == "PER_PERSON") {
+                                    currentSession.courtPrice
+                                } else {
+                                    (currentSession.courtPrice + players - 1) / players
+                                }
                                 Text(
-                                    text = "Court share now: Rp ${String.format("%,d", share).replace(',', '.')} / player",
+                                    text = if (currentSession.pricingMode == "PER_PERSON") {
+                                        "${if (isSportSession) "Court" else "Game place"} price: Rp ${String.format("%,d", displayedPrice).replace(',', '.')} / person"
+                                    } else {
+                                        "${if (isSportSession) "Court" else "Game place"} share: Rp ${String.format("%,d", displayedPrice).replace(',', '.')} / person"
+                                    },
                                     fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.primary
                                 )
@@ -413,7 +424,7 @@ fun FloorPlanScreen(
                                             color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1
                                         )
-                                        if (session.isSport) {
+                                        if (isHourlySession) {
                                             val slot = listOf(session.availabilityStart, session.availabilityEnd).filter { it.isNotBlank() }.joinToString(" - ")
                                             if (slot.isNotBlank()) Text(slot, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.primary)
                                             if (session.courtPrice > 0) Text(

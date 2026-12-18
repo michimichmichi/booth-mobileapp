@@ -17,13 +17,14 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
 
     companion object {
         private const val DATABASE_NAME = "booth_offline.db"
-        private const val DATABASE_VERSION = 9
+        private const val DATABASE_VERSION = 11
 
         const val TABLE_VENUES = "venues"
         const val TABLE_SESSIONS = "table_sessions"
         const val TABLE_RESERVATIONS = "reservations"
         const val TABLE_MENU_ITEMS = "menu_items"
         const val TABLE_PENDING_OPERATIONS = "pending_operations"
+        const val TABLE_PENDING_REVIEWS = "pending_reviews"
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -130,6 +131,19 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
             """.trimIndent()
         )
 
+        db.execSQL(
+            """
+            CREATE TABLE $TABLE_PENDING_REVIEWS (
+                reservation_id TEXT PRIMARY KEY,
+                venue_id TEXT NOT NULL,
+                rating INTEGER NOT NULL,
+                body TEXT NOT NULL,
+                tags TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -141,6 +155,16 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
         }
         if (oldVersion < 10) {
             runCatching { db.execSQL("ALTER TABLE $TABLE_PENDING_OPERATIONS ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0") }
+            runCatching { db.execSQL("ALTER TABLE $TABLE_SESSIONS ADD COLUMN pricing_mode TEXT NOT NULL DEFAULT 'PER_HOUR'") }
+            runCatching { db.execSQL("ALTER TABLE $TABLE_SESSIONS ADD COLUMN availability_start TEXT NOT NULL DEFAULT ''") }
+            runCatching { db.execSQL("ALTER TABLE $TABLE_SESSIONS ADD COLUMN availability_end TEXT NOT NULL DEFAULT ''") }
+        }
+        if (oldVersion < 11) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS $TABLE_PENDING_REVIEWS (" +
+                    "reservation_id TEXT PRIMARY KEY, venue_id TEXT NOT NULL, rating INTEGER NOT NULL, " +
+                    "body TEXT NOT NULL, tags TEXT NOT NULL, created_at INTEGER NOT NULL)"
+            )
         }
         if (oldVersion < 8) {
             runCatching { db.execSQL("ALTER TABLE $TABLE_SESSIONS ADD COLUMN opened_at TEXT") }
@@ -306,6 +330,13 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
 
     fun getPendingOperationCount(): Int = readableDatabase.rawQuery(
         "SELECT COUNT(*) FROM $TABLE_PENDING_OPERATIONS", null
+    ).use { cursor ->
+        if (cursor.moveToFirst()) cursor.getInt(0) else 0
+    }
+
+    fun getPendingOperationFailureCount(minAttempts: Int): Int = readableDatabase.rawQuery(
+        "SELECT COUNT(*) FROM $TABLE_PENDING_OPERATIONS WHERE attempts >= ?",
+        arrayOf(minAttempts.toString())
     ).use { cursor ->
         if (cursor.moveToFirst()) cursor.getInt(0) else 0
     }
@@ -840,6 +871,32 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
         return updatedSession
     }
 
+    fun removeSeatReservation(sessionId: String, seatNumber: Int): TableSession? {
+        val session = getTableSessionById(sessionId) ?: return null
+        val updatedMembers = session.members.filterNot { it.seatNumber == seatNumber }
+        if (updatedMembers.size == session.members.size) return session
+        val updated = session.copy(
+            members = updatedMembers,
+            filledSeats = updatedMembers.size,
+            circleType = if (updatedMembers.isEmpty()) "Available" else session.circleType,
+            hostUserId = if (updatedMembers.isEmpty()) null else session.hostUserId,
+            hostName = if (updatedMembers.isEmpty()) "" else session.hostName,
+            hostInitials = if (updatedMembers.isEmpty()) "" else session.hostInitials,
+            hostRole = if (updatedMembers.isEmpty()) "Waiting for first booker" else session.hostRole
+        )
+        val values = ContentValues().apply {
+            put("filled_seats", updated.filledSeats)
+            put("circle_type", updated.circleType)
+            put("host_user_id", updated.hostUserId)
+            put("host_name", updated.hostName)
+            put("host_initials", updated.hostInitials)
+            put("host_role", updated.hostRole)
+            put("members", updatedMembers.joinToString(";;;") { "${it.name}:::${it.initials}:::${it.isHost}:::${it.seatNumber}:::${it.paymentStatus}:::${it.userId.orEmpty()}" })
+        }
+        writableDatabase.update(TABLE_SESSIONS, values, "id = ?", arrayOf(sessionId))
+        return updated
+    }
+
     fun markMemberPaid(sessionId: String, seatNumber: Int): TableSession? {
         val session = getTableSessionById(sessionId) ?: return null
         val updatedMembers = session.members.map {
@@ -868,6 +925,29 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
         "SELECT COUNT(*) FROM $TABLE_RESERVATIONS WHERE sync_status = 'PENDING'", null
     ).use { cursor ->
         if (cursor.moveToFirst()) cursor.getInt(0) else 0
+    }
+
+    fun getPendingReservationFailureCount(minAttempts: Int): Int = readableDatabase.rawQuery(
+        "SELECT COUNT(*) FROM $TABLE_RESERVATIONS WHERE sync_status = 'PENDING' AND sync_attempts >= ?",
+        arrayOf(minAttempts.toString())
+    ).use { cursor ->
+        if (cursor.moveToFirst()) cursor.getInt(0) else 0
+    }
+
+    fun savePendingReview(venueId: String, reservationId: String, rating: Int, body: String, tags: List<String>) {
+        val values = ContentValues().apply {
+            put("reservation_id", reservationId)
+            put("venue_id", venueId)
+            put("rating", rating.coerceIn(1, 5))
+            put("body", body)
+            put("tags", tags.joinToString("|||"))
+            put("created_at", System.currentTimeMillis())
+        }
+        writableDatabase.insertWithOnConflict(TABLE_PENDING_REVIEWS, null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun removePendingReview(reservationId: String) {
+        writableDatabase.delete(TABLE_PENDING_REVIEWS, "reservation_id = ?", arrayOf(reservationId))
     }
 
     fun markReservationSynced(ticketCode: String) {

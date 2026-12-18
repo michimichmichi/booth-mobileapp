@@ -1,5 +1,4 @@
--- Run after deleting public.table_sessions.
--- Requires venues and merchant_accounts.
+-- Run after table_sessions is removed.
 
 begin;
 
