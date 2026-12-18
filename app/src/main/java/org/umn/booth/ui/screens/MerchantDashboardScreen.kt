@@ -728,14 +728,15 @@ fun MerchantDashboardScreen(
         var courtPrice by remember(showTableEditor) { mutableStateOf("") }
         var availabilityStart by remember(showTableEditor) { mutableStateOf("") }
         var availabilityEnd by remember(showTableEditor) { mutableStateOf("") }
+        var tableEditorError by remember(showTableEditor) { mutableStateOf<String?>(null) }
         val isSportVenue = venue?.category?.let(::isSportCategory) == true
         AlertDialog(
             onDismissRequest = { if (!isSavingTable) showTableEditor = false },
             title = { Text("Add floor-plan space") },
             text = {
                 Column(modifier = Modifier.imePadding().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(tableName, { tableName = it }, label = { Text(if (isSportVenue) "Court name or number" else "Table name or number") }, singleLine = true)
-                    OutlinedTextField(location, { location = it }, label = { Text("Area / location") }, placeholder = { Text("e.g. Main floor") }, singleLine = true)
+                    OutlinedTextField(tableName, { tableName = it; tableEditorError = null }, label = { Text(if (isSportVenue) "Court name or number" else "Table name or number") }, singleLine = true)
+                    OutlinedTextField(location, { location = it; tableEditorError = null }, label = { Text("Area / location") }, placeholder = { Text("e.g. Main floor") }, singleLine = true)
                     OutlinedTextField(capacity, { capacity = it.filter(Char::isDigit) }, label = { Text("Capacity") }, placeholder = { Text("e.g. 4") }, singleLine = true)
                     if (isSportVenue) {
                         Box {
@@ -756,17 +757,35 @@ fun MerchantDashboardScreen(
                             OutlinedTextField(availabilityEnd, { availabilityEnd = it.filter { c -> c.isDigit() || c == ':' }.take(5) }, label = { Text("End time") }, placeholder = { Text("14:00") }, singleLine = true, modifier = Modifier.weight(1f))
                         }
                     }
+                    tableEditorError?.let { error ->
+                        Text(
+                            text = error,
+                            color = MaterialTheme.colorScheme.error,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
                 }
             },
             confirmButton = {
                 Button(onClick = {
                     if (isSavingTable) return@Button
+                    val resolvedTableName = tableName.trim().ifBlank { "${if (isSportVenue) "Court" else "Table"} ${tables.size + 1}" }
+                    val resolvedLocation = location.trim().ifBlank { "Main floor" }
+                    val duplicateExists = tables.any {
+                        it.tableNumber.trim().equals(resolvedTableName, ignoreCase = true) &&
+                            it.locationArea.trim().equals(resolvedLocation, ignoreCase = true)
+                    }
+                    if (duplicateExists) {
+                        tableEditorError = "This ${if (isSportVenue) "court" else "table"} already exists in $resolvedLocation. Use a different number or area."
+                        return@Button
+                    }
                     isSavingTable = true
                     val newSession = TableSession(
                         id = "tbl-${venueId.take(5)}-${UUID.randomUUID().toString().take(8)}",
                         venueId = venueId,
-                        tableNumber = tableName.trim().ifBlank { "${if (isSportVenue) "Court" else "Table"} ${tables.size + 1}" },
-                        locationArea = location.trim().ifBlank { "Main floor" },
+                        tableNumber = resolvedTableName,
+                        locationArea = resolvedLocation,
                         title = if (isSportVenue) "Court" else "Table",
                         circleType = "Available",
                         hostName = "",
@@ -784,12 +803,14 @@ fun MerchantDashboardScreen(
                     )
                     scope.launch {
                         val synced = repository.addTableSession(newSession)
-                        scanMessage = if (synced) {
-                            "Space published for customers"
-                        } else {
-                            "Space saved offline; it will appear to customers after Supabase sync"
+                        scanMessage = when {
+                            synced -> "Space published for customers"
+                            !repository.isOnline() -> "Space saved offline; it will appear to customers after Supabase sync"
+                            else -> "Could not add this space. Check that the table/court number and area are unique."
                         }
-                        showTableEditor = false
+                        tableEditorError = if (!synced && repository.isOnline()) scanMessage else null
+                        isSavingTable = false
+                        if (synced) showTableEditor = false
                         refreshData()
                     }
                 }) { Text("Add space") }
