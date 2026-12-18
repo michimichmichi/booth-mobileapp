@@ -295,9 +295,17 @@ fun BoothNavGraph(
                         launchSingleTop = true
                     }
                 },
-                onLoginSuccess = {
+                onLoginSuccess = { merchantAccount ->
                     clearPendingSignup()
-                    scope.launch {
+                    if (merchantAccount != null) {
+                        if (merchantAccount.venueId.isNotBlank()) {
+                            openMerchantVenue(merchantAccount.venueId)
+                        } else {
+                            Toast.makeText(context, "Merchant setup is incomplete.", Toast.LENGTH_LONG).show()
+                            SupabaseClient.signOut()
+                        }
+                    } else {
+                        scope.launch {
                         var profileEmail = registeredUserEmail
                         SupabaseClient.getCurrentProfile()?.let { profile ->
                             if (profile.first.isNotBlank()) {
@@ -337,6 +345,7 @@ fun BoothNavGraph(
                         }
                         navController.navigate(nextRoute) {
                             popUpTo(0) { inclusive = true }
+                        }
                         }
                     }
                 }
@@ -623,7 +632,6 @@ fun BoothNavGraph(
                         .map { it.first().uppercase() }.take(2).joinToString("")
                 },
                 onProfilePhotoUpdated = { bitmap -> session.userProfileBitmap = bitmap },
-                onMerchantModeClick = { navController.navigate(Screen.MerchantLogin.route) },
                 onSignOutClick = {
                     repository.clearPrivateCache()
                     SupabaseClient.signOut()
@@ -641,8 +649,17 @@ fun BoothNavGraph(
         composable(Screen.MerchantLogin.route) {
             MerchantLoginScreen(
                 onNavigateBack = { navigateBackToAuth() },
-                onLoginSuccess = { venueId ->
-                    openMerchantVenue(venueId)
+                onLoginSuccess = { merchantAccount ->
+                    if (merchantAccount != null && merchantAccount.venueId.isNotBlank()) {
+                        openMerchantVenue(merchantAccount.venueId)
+                    } else if (merchantAccount == null) {
+                        navController.navigate(Screen.Explore.route) {
+                            popUpTo(0) { inclusive = true }
+                        }
+                    } else {
+                        Toast.makeText(context, "Merchant setup is incomplete.", Toast.LENGTH_LONG).show()
+                        SupabaseClient.signOut()
+                    }
                 }
             )
         }

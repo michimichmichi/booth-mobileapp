@@ -39,11 +39,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import org.umn.booth.data.network.SupabaseClient
+import org.umn.booth.data.network.MerchantAccountInfo
 
 @Composable
 fun CustomerLoginScreen(
     onNavigateBack: () -> Unit,
-    onLoginSuccess: () -> Unit,
+    onLoginSuccess: (MerchantAccountInfo?) -> Unit,
     onCreateAccount: () -> Unit
 ) {
     var email by rememberSaveable { mutableStateOf("") }
@@ -109,7 +110,7 @@ fun CustomerLoginScreen(
                     scope.launch {
                         val ok = runCatching { SupabaseClient.signIn(email.trim(), password) }.getOrDefault(false)
                         if (ok) {
-                            onLoginSuccess()
+                            onLoginSuccess(SupabaseClient.getLinkedMerchantAccount())
                         } else {
                             submitting = false
                             message = SupabaseClient.lastAuthError?.takeIf { it.isNotBlank() }

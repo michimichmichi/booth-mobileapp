@@ -78,7 +78,7 @@ data class MerchantAccount(
 @Composable
 fun MerchantLoginScreen(
     onNavigateBack: () -> Unit,
-    onLoginSuccess: (String) -> Unit
+    onLoginSuccess: (org.umn.booth.data.network.MerchantAccountInfo?) -> Unit
 ) {
     val context = LocalContext.current
     var emailInput by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
@@ -249,17 +249,22 @@ fun MerchantLoginScreen(
                                     isSignUp = false
                                     return@launch
                                 }
-                                val accountVenueId = if (signup) {
-                                    SupabaseClient.createMerchantVenue(fullNameInput, businessType)
-                                        ?: ""
+                                val merchantAccount = if (signup) {
+                                    val venueId = SupabaseClient.createMerchantVenue(fullNameInput, businessType) ?: ""
+                                    val selectedType = MerchantBusinessType.entries.firstOrNull { it.storageValue == businessType }
+                                        ?: MerchantBusinessType.RESTAURANT
+                                    if (venueId.isBlank()) null else org.umn.booth.data.network.MerchantAccountInfo(venueId, selectedType)
                                 } else {
-                                    SupabaseClient.getLinkedMerchantVenue() ?: ""
+                                    SupabaseClient.getLinkedMerchantAccount()
                                 }
-                                if (accountVenueId.isNotBlank()) {
-                                    onLoginSuccess(accountVenueId)
+                                if (signup && merchantAccount == null) {
+                                    SupabaseClient.signOut()
+                                    formMessage = "No unassigned branch is available yet."
+                                } else if (!signup || merchantAccount != null) {
+                                    onLoginSuccess(merchantAccount)
                                 } else {
                                     SupabaseClient.signOut()
-                                    formMessage = if (signup) "No unassigned branch is available yet." else "This account has no branch assigned yet."
+                                    formMessage = "This account could not be identified."
                                 }
                             } else {
                                 val authError = SupabaseClient.lastAuthError.orEmpty()
