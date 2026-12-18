@@ -82,7 +82,8 @@ data class JoinedCommunity(
     val hostInitials: String,
     val circleType: String,
     val memberCount: Int,
-    val nextSession: String
+    val nextSession: String,
+    val isEnded: Boolean = false
 )
 
 @Composable
@@ -175,8 +176,26 @@ fun CommunityScreen(
         repository.getVenues()
         repository.getJoinedCommunityIds().forEach { id ->
             repository.getCommunityById(id)?.let { community ->
+                val session = community.tableSessionId.takeIf { it.isNotBlank() }?.let { repository.getTableSessionById(it) }
+                val ended = community.circleType.equals("Ended", ignoreCase = true) ||
+                    session?.closedAt != null || session?.circleType.equals("Ended", ignoreCase = true)
                 joinedCommunities.removeAll { it.id == community.id }
-                joinedCommunities.add(JoinedCommunity(community.id, community.inviteCode, community.venueId, community.tableSessionId, community.name, community.venueName, community.hostName, community.hostInitials, community.circleType, community.memberCount, community.nextSession))
+                joinedCommunities.add(
+                    JoinedCommunity(
+                        id = community.id,
+                        inviteCode = if (ended) "" else community.inviteCode,
+                        venueId = community.venueId,
+                        tableSessionId = community.tableSessionId,
+                        name = community.name,
+                        venueName = community.venueName,
+                        hostName = community.hostName,
+                        hostInitials = community.hostInitials,
+                        circleType = community.circleType,
+                        memberCount = community.memberCount,
+                        nextSession = community.nextSession,
+                        isEnded = ended
+                    )
+                )
             }
         }
         if (initialInviteCode.isNotBlank()) {
@@ -363,41 +382,6 @@ fun CommunityScreen(
             }
 
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Joined Communities (${joinedCommunities.size})",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            }
-
-            items(joinedCommunities) { community ->
-                CommunityItemCard(
-                    community = community,
-                    onOpenSession = {
-                        val target = community.tableSessionId.ifBlank { community.venueId }
-                        if (target.isNotBlank()) onCommunityTableClick(target)
-                    },
-                    isSaved = community.id in savedCommunityIds,
-                    onSaveToggle = {
-                        val next = savedCommunityIds.toMutableSet().apply {
-                            if (!add(community.id)) remove(community.id)
-                        }.toSet()
-                        savedCommunityIds = next
-                        savedCommunityPrefs.edit().clear().apply {
-                            next.forEach { putBoolean(it, true) }
-                        }.apply()
-                    }
-                )
-            }
-
-            item {
                 Text(
                     text = "Saved Communities (${joinedCommunities.count { it.id in savedCommunityIds }})",
                     fontWeight = FontWeight.Bold,
@@ -435,6 +419,35 @@ fun CommunityScreen(
                 }
             }
 
+            item {
+                Text(
+                    text = "Joined Communities (${joinedCommunities.size})",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+
+            items(joinedCommunities) { community ->
+                CommunityItemCard(
+                    community = community,
+                    onOpenSession = {
+                        val target = community.tableSessionId.ifBlank { community.venueId }
+                        if (target.isNotBlank()) onCommunityTableClick(target)
+                    },
+                    isSaved = community.id in savedCommunityIds,
+                    onSaveToggle = {
+                        val next = savedCommunityIds.toMutableSet().apply {
+                            if (!add(community.id)) remove(community.id)
+                        }.toSet()
+                        savedCommunityIds = next
+                        savedCommunityPrefs.edit().clear().apply {
+                            next.forEach { putBoolean(it, true) }
+                        }.apply()
+                    }
+                )
+            }
+
         }
     }
 }
@@ -450,7 +463,7 @@ private fun CommunityItemCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onOpenSession() },
+            .clickable(enabled = !community.isEnded) { onOpenSession() },
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
@@ -478,19 +491,19 @@ private fun CommunityItemCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = BoothSuccess.copy(alpha = 0.12f)
+                        color = if (community.isEnded) MaterialTheme.colorScheme.surfaceVariant else BoothSuccess.copy(alpha = 0.12f)
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(modifier = Modifier.size(6.dp).background(BoothSuccess, CircleShape))
+                            Box(modifier = Modifier.size(6.dp).background(if (community.isEnded) MaterialTheme.colorScheme.outline else BoothSuccess, CircleShape))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "Joined",
+                                text = if (community.isEnded) "Ended" else "Joined",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = BoothSuccess
+                                color = if (community.isEnded) MaterialTheme.colorScheme.onSurfaceVariant else BoothSuccess
                             )
                         }
                     }
