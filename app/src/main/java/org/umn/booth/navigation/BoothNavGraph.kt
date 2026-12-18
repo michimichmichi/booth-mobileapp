@@ -115,11 +115,26 @@ fun BoothNavGraph(
     val isCompletingRegistration = session.isCompletingRegistration
     val completionError = session.completionError
     var splashHandled by remember { mutableStateOf(false) }
-    var syncStatus by remember { mutableStateOf(repository.syncStatusLabel()) }
+    var syncStatus by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
+        var firstCheck = true
         while (true) {
-            syncStatus = repository.syncStatusLabel()
+            val hadPendingChanges = repository.pendingSyncCount() > 0
+            if (firstCheck || hadPendingChanges) syncStatus = "Syncing…"
+            repository.syncPendingChanges()
+            val currentStatus = repository.syncStatusLabel()
+            when {
+                currentStatus == "Offline" -> syncStatus = "Offline"
+                currentStatus.startsWith("Pending") -> syncStatus = currentStatus
+                firstCheck -> {
+                    syncStatus = "Synced"
+                    delay(1_500)
+                    syncStatus = null
+                }
+                else -> syncStatus = null
+            }
+            firstCheck = false
             delay(5_000)
         }
     }
@@ -168,7 +183,6 @@ fun BoothNavGraph(
 
     LaunchedEffect(Unit) {
         sessionRefresh.complete(SupabaseClient.refreshSession())
-        repository.syncPendingChanges()
         SupabaseClient.getCurrentProfile()?.let { profile ->
             if (profile.first.isNotBlank()) {
                 registeredUserName = profile.first
@@ -689,18 +703,18 @@ fun BoothNavGraph(
             )
         }
     }
-    if (SupabaseClient.isAuthenticated()) {
+    if (SupabaseClient.isAuthenticated() && syncStatus != null) {
         Surface(
             modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 4.dp),
             color = when {
                 syncStatus == "Offline" -> MaterialTheme.colorScheme.errorContainer
-                syncStatus.startsWith("Pending") -> MaterialTheme.colorScheme.tertiaryContainer
+                syncStatus?.startsWith("Pending") == true -> MaterialTheme.colorScheme.tertiaryContainer
                 else -> MaterialTheme.colorScheme.primaryContainer
             },
             shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
             tonalElevation = 2.dp
         ) {
-            Text(syncStatus, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+            Text(syncStatus.orEmpty(), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
         }
     }
     }
