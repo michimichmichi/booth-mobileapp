@@ -83,8 +83,21 @@ fun RegistrationScreen(
     var password by remember { mutableStateOf("") }
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
     var agreedToTerms by rememberSaveable { mutableStateOf(false) }
+    val fullNameBringIntoViewRequester = remember { BringIntoViewRequester() }
+    val emailBringIntoViewRequester = remember { BringIntoViewRequester() }
+    val phoneBringIntoViewRequester = remember { BringIntoViewRequester() }
     val passwordBringIntoViewRequester = remember { BringIntoViewRequester() }
     val scope = rememberCoroutineScope()
+
+    fun Modifier.registrationFieldFocus(requester: BringIntoViewRequester): Modifier =
+        bringIntoViewRequester(requester).onFocusEvent { focusState ->
+            if (focusState.isFocused) {
+                scope.launch {
+                    delay(250)
+                    requester.bringIntoView()
+                }
+            }
+        }
 
     var isSubmitted by rememberSaveable { mutableStateOf(false) }
 
@@ -197,12 +210,14 @@ fun RegistrationScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 8.dp)
         ) {
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -263,7 +278,8 @@ fun RegistrationScreen(
             Spacer(modifier = Modifier.height(10.dp))
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Box(
@@ -327,7 +343,9 @@ fun RegistrationScreen(
                         modifier = Modifier.size(20.dp)
                     )
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .registrationFieldFocus(fullNameBringIntoViewRequester),
                 shape = RoundedCornerShape(12.dp),
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
@@ -371,7 +389,9 @@ fun RegistrationScreen(
                     )
                 },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .registrationFieldFocus(emailBringIntoViewRequester),
                 shape = RoundedCornerShape(12.dp),
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
@@ -494,15 +514,7 @@ fun RegistrationScreen(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .bringIntoViewRequester(passwordBringIntoViewRequester)
-                    .onFocusEvent { focusState ->
-                        if (focusState.isFocused) {
-                            scope.launch {
-                                delay(250)
-                                passwordBringIntoViewRequester.bringIntoView()
-                            }
-                        }
-                    },
+                    .registrationFieldFocus(passwordBringIntoViewRequester),
                 shape = RoundedCornerShape(12.dp),
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
