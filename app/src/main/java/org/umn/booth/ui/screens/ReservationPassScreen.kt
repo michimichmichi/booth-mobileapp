@@ -24,8 +24,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.CloudDone
-import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -94,12 +92,10 @@ fun ReservationPassScreen(
     var isBreakdownExpanded by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(true) }
     var isFinishing by remember { mutableStateOf(false) }
-    var pendingSync by remember { mutableStateOf(false) }
 
     suspend fun refreshTickets() {
         activeTicket = repository.getActiveReservation()
         historyTickets = repository.getReservationHistory()
-        pendingSync = activeTicket?.let { repository.hasPendingReservationSync(it.ticketCode) } ?: false
     }
 
     LaunchedEffect(Unit) {
@@ -225,34 +221,6 @@ fun ReservationPassScreen(
                 Text("Loading your reservation…", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp))
             } else if (activeTicket != null) {
                 val ticket = activeTicket!!
-
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (pendingSync) MaterialTheme.colorScheme.primaryContainer else BoothSuccess.copy(alpha = 0.12f),
-                    border = BorderStroke(1.dp, (if (pendingSync) MaterialTheme.colorScheme.primary else BoothSuccess).copy(alpha = 0.3f))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = if (pendingSync) Icons.Default.CloudOff else Icons.Default.CloudDone,
-                            contentDescription = null,
-                            tint = if (pendingSync) MaterialTheme.colorScheme.primary else BoothSuccess,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = if (pendingSync) "Saved on this device — waiting to sync with Supabase" else "Active pass synced with SQLite & Supabase",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = if (pendingSync) MaterialTheme.colorScheme.primary else BoothSuccess
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
 
                 Card(
                     modifier = Modifier.fillMaxWidth(),
