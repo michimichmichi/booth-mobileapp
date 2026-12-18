@@ -271,7 +271,7 @@ fun MerchantLoginScreen(
                                     formMessage = "Signup email limit reached. Try signing in with this email, or wait before creating another account."
                                 } else {
                                     formMessage = authError.takeIf { it.isNotBlank() }
-                                        ?: if (signup) "Could not create the account. Check the details and try again." else "Sign in failed. Check your email and password."
+                                        ?: if (signup) "Couldn’t create your account. Check your details." else "Incorrect email or password."
                                 }
                             }
                         } finally {

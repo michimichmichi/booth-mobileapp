@@ -117,7 +117,7 @@ fun CommunityScreen(
             }
             if (!repository.isOnline()) {
                 joinMessageIsError = true
-                joinSuccessMessage = "You are offline. Connect to the internet to redeem an invite code."
+                joinSuccessMessage = "Offline"
                 return
             }
             val community = repository.getCommunityByInviteCode(code)
@@ -150,9 +150,9 @@ fun CommunityScreen(
             } else {
                 joinMessageIsError = true
                 joinSuccessMessage = if (SupabaseClient.isAuthenticated()) {
-                    "Could not join this circle. Check your connection and try again."
+                    "Couldn’t join this circle. Try again."
                 } else {
-                    "Please sign in and try again."
+                    "Please sign in to continue."
                 }
             }
         } finally {

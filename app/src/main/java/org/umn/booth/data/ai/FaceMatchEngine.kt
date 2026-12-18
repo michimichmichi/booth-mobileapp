@@ -81,7 +81,7 @@ object FaceMatchEngine {
             return FaceAnalysisResult(
                 faceDetected = false,
                 confidence = 0f,
-                message = "Face analysis encountered an error: ${e.localizedMessage}"
+                message = "Face detection failed."
             )
         }
     }
@@ -94,7 +94,7 @@ object FaceMatchEngine {
             return FaceBiometricComparison(
                 isMatch = false,
                 matchPercentage = 0,
-                summary = "Verification Failed: No face detected in the live camera feed.",
+                summary = "No face detected. Center your face and try again.",
                 profileAnalysis = FaceAnalysisResult(faceDetected = false),
                 liveAnalysis = liveResult
             )
@@ -115,7 +115,7 @@ object FaceMatchEngine {
             return FaceBiometricComparison(
                 isMatch = false,
                 matchPercentage = 0,
-                summary = "Verification Failed: No face detected in the registered profile photo.",
+                summary = "No face detected in the profile photo.",
                 profileAnalysis = profileResult,
                 liveAnalysis = liveResult
             )
@@ -146,7 +146,7 @@ object FaceMatchEngine {
         val summaryText = if (isMatch) {
             "Biometric Match: $matchPercentage% similarity (Passed threshold: $MATCH_THRESHOLD_PERCENT%). Identity confirmed!"
         } else {
-            "Biometric Mismatch: $matchPercentage% similarity (Failed threshold: $MATCH_THRESHOLD_PERCENT%). The live face does not match the registered profile."
+            "Faces don’t match. Try again."
         }
 
         return FaceBiometricComparison(

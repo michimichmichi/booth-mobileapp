@@ -119,7 +119,7 @@ fun FaceVerificationScreen(
             verificationState = VerificationState.MATCHING
         } else {
             liveFaceBitmap = null
-            aiErrorMessage = "No camera image was captured. Try again."
+            aiErrorMessage = "No photo was captured. Try again."
             verificationState = VerificationState.READY
         }
     }
@@ -131,11 +131,11 @@ fun FaceVerificationScreen(
             try {
                 cameraLauncher.launch(null)
             } catch (e: Exception) {
-                aiErrorMessage = "Camera capture could not be started."
+                aiErrorMessage = "Couldn’t start the camera."
                 verificationState = VerificationState.READY
             }
         } else {
-            aiErrorMessage = "Camera permission is required for face verification."
+                aiErrorMessage = "Camera permission is required."
             verificationState = VerificationState.READY
         }
     }
@@ -143,7 +143,7 @@ fun FaceVerificationScreen(
     fun triggerRealtimeCamera() {
         if (verificationState != VerificationState.READY || isCompleting) return
         if (profileBitmap == null) {
-            aiErrorMessage = "A profile photo is required before face verification. Go back and add one."
+                aiErrorMessage = "Add a profile photo first."
             return
         }
         aiErrorMessage = null
@@ -152,7 +152,7 @@ fun FaceVerificationScreen(
             try {
                 cameraLauncher.launch(null)
             } catch (e: Exception) {
-                aiErrorMessage = "Camera capture could not be started."
+                aiErrorMessage = "Couldn’t start the camera."
                 verificationState = VerificationState.READY
             }
         } else {
@@ -185,13 +185,13 @@ fun FaceVerificationScreen(
                 } else {
                     liveFaceBitmap = null
                     aiErrorMessage = comparison.summary
-                    statusText = "AI Face Detection Failed"
+                statusText = "Face detection failed."
                     matchProgress = 0f
                     verificationState = VerificationState.READY
                 }
             } else {
                 liveFaceBitmap = null
-                aiErrorMessage = "No camera image was captured. Try again."
+                aiErrorMessage = "No photo was captured. Try again."
                 verificationState = VerificationState.READY
             }
         }

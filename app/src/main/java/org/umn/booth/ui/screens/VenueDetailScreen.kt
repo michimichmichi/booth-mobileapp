@@ -116,7 +116,7 @@ fun VenueDetailScreen(
                 androidx.compose.material3.CircularProgressIndicator()
             } else {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Venue unavailable. Check your connection and try again.")
+                    Text("Couldn’t load this. Try again.")
                     Spacer(modifier = Modifier.height(12.dp))
                     Button(onClick = { viewModel.loadVenue(venueId) }) { Text("Retry") }
                     TextButton(onClick = onNavigateBack) { Text("Go back") }

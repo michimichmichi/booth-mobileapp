@@ -380,7 +380,7 @@ fun BoothNavGraph(
                                             popUpTo(0) { inclusive = true }
                                         }
                                     } else {
-                                        session.completionError = "Could not save face verification. Check your connection and try again."
+                                        session.completionError = "Couldn’t save face verification. Try again."
                                     }
                                     return@launch
                                 }
@@ -388,7 +388,7 @@ fun BoothNavGraph(
                                 if (!SupabaseClient.isAuthenticated()) {
                                     val ok = SupabaseClient.signUp(pendingSignupEmail, pendingSignupPassword, pendingSignupName, pendingSignupPhone)
                                     if (!ok) {
-                                        session.completionError = SupabaseClient.lastAuthError ?: "Could not create the account."
+                                        session.completionError = SupabaseClient.lastAuthError ?: "Couldn’t create your account."
                                         return@launch
                                     }
                                     if (!SupabaseClient.isAuthenticated()) {
@@ -417,11 +417,11 @@ fun BoothNavGraph(
                                 }
                                 val imageUrl = SupabaseClient.uploadProfileImage(pendingSignupEmail, photo)
                                 if (imageUrl == null || !SupabaseClient.saveProfileAvatar(imageUrl)) {
-                                    session.completionError = "Could not save your profile photo. Check your connection and try again."
+                                    session.completionError = "Couldn’t save your profile photo. Try again."
                                     return@launch
                                 }
                                 if (!SupabaseClient.markFaceVerified()) {
-                                    session.completionError = "Could not save face verification. Check your connection and try again."
+                                    session.completionError = "Couldn’t save face verification. Try again."
                                     return@launch
                                 }
 

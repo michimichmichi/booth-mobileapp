@@ -113,7 +113,7 @@ fun CustomerLoginScreen(
                         } else {
                             submitting = false
                             message = SupabaseClient.lastAuthError?.takeIf { it.isNotBlank() }
-                                ?: "Sign in failed. Check your email and password."
+                                ?: "Incorrect email or password."
                         }
                     }
                 },

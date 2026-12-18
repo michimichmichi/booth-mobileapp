@@ -165,7 +165,7 @@ fun FriendsScreen(
                                                     if (repository.respondToTableInvitation(invitation.id, true)) {
                                                         pendingInvitations = pendingInvitations.filterNot { it.id == invitation.id }
                                                         onTableInvitationAccepted(invitation.tableSessionId)
-                                                    } else message = "Could not accept this invitation."
+                                                    } else message = "Couldn’t accept the invitation."
                                                 }
                                             },
                                             modifier = Modifier.weight(1f).height(38.dp),
@@ -178,7 +178,7 @@ fun FriendsScreen(
                                                 scope.launch {
                                                     if (repository.respondToTableInvitation(invitation.id, false)) {
                                                         pendingInvitations = pendingInvitations.filterNot { it.id == invitation.id }
-                                                    } else message = "Could not decline this invitation."
+                                                    } else message = "Couldn’t decline the invitation."
                                                 }
                                             },
                                             modifier = Modifier.weight(1f).height(38.dp),
@@ -241,12 +241,12 @@ fun FriendsScreen(
                                             val code = friendCodeInput.trim()
                                             message = when {
                                                 code.isBlank() -> "Enter a friend code first."
-                                                !repository.isOnline() -> "You are offline. Connect to the internet to add a friend."
+                                                !repository.isOnline() -> "Offline"
                                                 !repository.friendInviteExists(code) -> "That friend code is invalid or expired."
                                                 repository.acceptFriendInvite(code, userEmail.ifBlank { userInitials }) -> {
                                                     reloadFriends(); friendCodeInput = ""; "Friend added."
                                                 }
-                                                else -> "Could not add this friend."
+                                                else -> "Couldn’t add this friend."
                                             }
                                         } finally {
                                             isAddingFriend = false
@@ -286,7 +286,7 @@ fun FriendsScreen(
                                                 invitePrefs.edit().putString(invitePrefKey, code).apply()
                                                 message = null
                                             } else {
-                                                message = "Could not create an invite code. Check your connection and try again."
+                                                message = "Couldn’t create an invite code. Try again."
                                             }
                                         } finally {
                                             isCreatingInvite = false
@@ -349,7 +349,7 @@ fun FriendsScreen(
                                                     hostName = userName.ifBlank { "Your friend" },
                                                     hostInitials = userInitials
                                                 )
-                                            ) "Invitation sent to $name." else "Could not send the invitation."
+                                            ) "Invitation sent to $name." else "Couldn’t send the invitation."
                                         } finally { isSendingTableInvite = false }
                                     }
                                 } else {
@@ -403,13 +403,13 @@ fun FriendsScreen(
                             scope.launch {
                                 try {
                                     when {
-                                        !repository.isOnline() -> tableInviteError = "You are offline. Connect to check the table code."
+                                        !repository.isOnline() -> tableInviteError = "Offline"
                                 inviteFriendId == null -> tableInviteError = "Select a friend first."
                                 else -> {
                                     val community = repository.getCommunityByInviteCode(code)
                                     val table = community?.tableSessionId?.let { repository.getTableSessionById(it) }
                                     when {
-                                        community == null || table == null -> tableInviteError = "That table code was not found. Check the code and try again."
+                                        community == null || table == null -> tableInviteError = "Table code not found."
                                         table.hostUserId != org.umn.booth.data.network.SupabaseClient.currentUserId() -> tableInviteError = "Only the table host can send this invitation."
                                         repository.createTableInvitation(
                                             inviteeId = inviteFriendId.orEmpty(),
@@ -424,7 +424,7 @@ fun FriendsScreen(
                                             inviteFriendName = null
                                             inviteFriendId = null
                                         }
-                                        else -> tableInviteError = "Could not send the invitation."
+                                        else -> tableInviteError = "Couldn’t send the invitation."
                                     }
                                         }
                                     }

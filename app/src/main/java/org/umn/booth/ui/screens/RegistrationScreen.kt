@@ -306,7 +306,7 @@ fun RegistrationScreen(
                 supportingText = {
                     if (isSubmitted && !isFullNameValid) {
                         Text(
-                            text = "Full name is required (min 3 characters)",
+                            text = "Enter your full name.",
                             color = MaterialTheme.colorScheme.error,
                             fontSize = 11.sp
                         )
@@ -349,7 +349,7 @@ fun RegistrationScreen(
                 supportingText = {
                     if (isSubmitted && !isEmailValid) {
                         Text(
-                            text = "Valid email address required (e.g. name@example.com)",
+                            text = "Enter a valid email.",
                             color = MaterialTheme.colorScheme.error,
                             fontSize = 11.sp
                         )
@@ -396,7 +396,7 @@ fun RegistrationScreen(
                 supportingText = {
                     if (isSubmitted && !isPhoneValid) {
                         Text(
-                            text = "Enter a valid Indonesian mobile number (e.g. 812-3456-7890)",
+                            text = "Enter a valid phone number.",
                             color = MaterialTheme.colorScheme.error,
                             fontSize = 11.sp
                         )
@@ -459,7 +459,7 @@ fun RegistrationScreen(
                 supportingText = {
                     if (isSubmitted && !isPasswordValid) {
                         Text(
-                            text = "Password must be at least 8 characters",
+                            text = "Password must be at least 8 characters.",
                             color = MaterialTheme.colorScheme.error,
                             fontSize = 11.sp
                         )

@@ -173,7 +173,7 @@ fun MerchantDashboardScreen(
                 if (bitmap != null) {
                     draftVenueImageBitmap = bitmap
                 } else {
-                    profileEditorError = "That image could not be opened. Choose another photo."
+            profileEditorError = "This image couldn’t be opened."
                 }
             }
         }
@@ -185,7 +185,7 @@ fun MerchantDashboardScreen(
                 if (bitmap != null) {
                     draftMenuImageBitmap = bitmap
                 } else {
-                    menuEditorError = "That image could not be opened. Choose another photo."
+            menuEditorError = "This image couldn’t be opened."
                 }
             }
         }
@@ -215,7 +215,7 @@ fun MerchantDashboardScreen(
             GmsBarcodeScanning.getClient(context, options).startScan()
         }.getOrNull()
         if (started == null) {
-            scanMessage = "Scanner unavailable: could not start the scanner"
+            scanMessage = "Couldn’t start the scanner."
             return
         }
         started
@@ -230,13 +230,13 @@ fun MerchantDashboardScreen(
                     } else {
                         scannedCustomerLabel = null
                         scannedCustomerPhotoUrl = null
-                        scanMessage = "Ticket not found or could not be checked in"
+                        scanMessage = "Ticket not found."
                     }
                     }
                 }
             }
             .addOnCanceledListener { scanMessage = "Scan cancelled" }
-            .addOnFailureListener { scanMessage = "Scanner unavailable: ${it.message ?: "try again"}" }
+            .addOnFailureListener { scanMessage = "Couldn’t start the scanner." }
     }
 
     LaunchedEffect(venueId) {
@@ -276,7 +276,7 @@ fun MerchantDashboardScreen(
                                         profileEditorError = null
                                         showProfileEditor = true
                                     } else {
-                                        scanMessage = "Still loading venue details. Try again in a moment."
+                                        scanMessage = "Couldn’t load venue details. Try again."
                                     }
                                 }
                             }
@@ -806,7 +806,7 @@ fun MerchantDashboardScreen(
                         scanMessage = when {
                             synced -> "Space published for customers"
                             !repository.isOnline() -> "Space saved offline; it will appear to customers after Supabase sync"
-                            else -> "Could not add this space. Check that the table/court number and area are unique."
+                            else -> "Couldn’t add this space."
                         }
                         tableEditorError = if (!synced && repository.isOnline()) scanMessage else null
                         isSavingTable = false
@@ -883,7 +883,7 @@ fun MerchantDashboardScreen(
                                 org.umn.booth.data.network.SupabaseClient.uploadBusinessImage(
                                     "menu-images", "$venueId/menu-${editing?.id ?: UUID.randomUUID()}", bitmap
                                 ) ?: run {
-                                    menuEditorError = "Menu image upload failed. Check your connection and try again."
+                        menuEditorError = "Couldn’t upload the image. Try again."
                                     return@launch
                                 }
                             } else draftMenuImageUrl
@@ -893,10 +893,10 @@ fun MerchantDashboardScreen(
                                 showMenuEditor = false
                                 refreshData()
                             } else {
-                                menuEditorError = "Menu item could not be saved. Check your connection and try again."
+                                menuEditorError = "Couldn’t save the menu item. Try again."
                             }
                         } catch (error: Exception) {
-                            menuEditorError = error.message ?: "Menu item could not be saved."
+                            menuEditorError = "Couldn’t save the menu item. Try again."
                         } finally {
                             isSavingMenu = false
                         }
@@ -1040,7 +1040,7 @@ fun MerchantDashboardScreen(
                                     suggestions = emptyList()
                                     locationMessage = "Location found on OpenStreetMap. Tap the map to fine-tune the pin."
                                 } else {
-                                    locationMessage = "Location not found. Check your connection, pick a suggestion, or tap the map to set the pin."
+                                    locationMessage = "Location not found. Try again."
                                 }
                             }
                         },
@@ -1067,7 +1067,7 @@ fun MerchantDashboardScreen(
                                     address = lookedUp
                                     locationMessage = "Address updated from the map pin."
                                 } else {
-                                    locationMessage = "Address lookup failed. Check your connection, or tap Find location to retry."
+                        locationMessage = "Couldn’t update the map location."
                                 }
                             }
                         },
@@ -1186,7 +1186,7 @@ fun MerchantDashboardScreen(
                             imageUrl = imageUrl
                         )
                         val saved = repository.updateVenueProfile(edited)
-                        scanMessage = if (saved) "Venue profile saved" else "Could not save venue profile"
+                        scanMessage = if (saved) "Venue profile saved" else "Couldn’t save changes. Try again."
                         if (saved) {
                             venue = edited
                             if (setupMode) onSetupComplete() else showProfileEditor = false

@@ -162,7 +162,7 @@ fun ProfileScreen(
     ) { uri ->
         if (uri != null) {
             if (displayedProfileBitmap == null) {
-                profileMessage = "A registered profile photo is required before changing it."
+                profileMessage = "Add a profile photo first."
             } else {
                 isCheckingPhoto = true
                 profileMessage = "Checking the new photo..."
@@ -179,7 +179,7 @@ fun ProfileScreen(
                             }.getOrNull()
                         }
                         if (candidate == null) {
-                            profileMessage = "That image could not be opened."
+                            profileMessage = "This image couldn’t be opened."
                             return@launch
                         }
                         val comparison = withContext(Dispatchers.Default) {
@@ -196,7 +196,7 @@ fun ProfileScreen(
                                 onProfilePhotoUpdated(candidate)
                                 profileMessage = "Profile photo updated after face matching."
                             } else {
-                                profileMessage = "Face matched, but the photo could not be saved."
+                                profileMessage = "Couldn’t save your profile photo. Try again."
                             }
                         }
                     } finally {
@@ -605,7 +605,7 @@ fun ProfileScreen(
                                 showEditAccount = false
                                 profileMessage = "Account details updated."
                             } else {
-                                profileMessage = "Account details could not be saved."
+                                profileMessage = "Couldn’t save your account details. Try again."
                             }
                         }
                     },

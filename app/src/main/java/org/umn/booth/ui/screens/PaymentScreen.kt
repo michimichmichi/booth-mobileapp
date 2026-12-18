@@ -130,7 +130,7 @@ fun PaymentScreen(
                                         true
                                     }
                                     if (!committed) {
-                                        paymentError = "The reservation could not be confirmed. Nothing was charged."
+                                        paymentError = "Couldn’t confirm the reservation. Nothing was charged."
                                     } else {
                                         repository.markReservationPaid(ticket.ticketCode, finalTotal, finalSummary)
                                         repository.getTableSessionById(tableId)?.let { session ->

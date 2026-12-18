@@ -138,7 +138,7 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 return@launch
             }
             if (repository.getActiveReservation() != null) {
-                _uiState.update { it.copy(isSubmitting = false, errorMessage = "You already have an active reservation. Finish it before booking another seat.") }
+                _uiState.update { it.copy(isSubmitting = false, errorMessage = "You already have an active reservation.") }
                 return@launch
             }
             val venue = state.venue ?: run {
@@ -156,7 +156,7 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 return@launch
             }
             if (currentSession.hostUserId == currentUserId) {
-                _uiState.update { it.copy(isSubmitting = false, errorMessage = "You are already hosting this session. Invite others to join instead.") }
+                _uiState.update { it.copy(isSubmitting = false, errorMessage = "You are already hosting this session.") }
                 return@launch
             }
             val sportSession = currentSession.isSport || isSportCategory(venue.category)
