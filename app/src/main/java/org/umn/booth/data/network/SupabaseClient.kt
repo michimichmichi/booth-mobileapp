@@ -902,6 +902,22 @@ object SupabaseClient {
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { false }
     }
 
+    suspend fun finishReservationsForTable(venueId: String, areaName: String): Boolean {
+        if (!isConfigured() || venueId.isBlank() || areaName.isBlank()) return false
+        return try {
+            val response = httpClient.patch(
+                "$supabaseUrl/rest/v1/reservations?venue_id=eq.${Uri.encode(venueId)}&area_name=eq.${Uri.encode(areaName)}&status=in.(ACTIVE,CHECKED_IN)"
+            ) {
+                header("apikey", supabaseAnonKey)
+                header("Authorization", "Bearer ${bearerToken()}")
+                header("Prefer", "return=minimal")
+                contentType(ContentType.Application.Json)
+                setBody(JSONObject().put("status", "COMPLETED").toString())
+            }
+            response.status.value in 200..299
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { false }
+    }
+
     suspend fun createReview(venueId: String, reservationId: String, rating: Int, bodyText: String, tags: List<String>): Boolean {
         val userId = currentUserId() ?: return false
         if (!isConfigured() || venueId.isBlank() || reservationId.isBlank()) return false

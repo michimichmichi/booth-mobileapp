@@ -561,6 +561,16 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
         db.update(TABLE_RESERVATIONS, cv, "ticket_code = ?", arrayOf(ticketCode))
     }
 
+    fun finishReservationsForTable(venueId: String, areaName: String) {
+        val values = ContentValues().apply { put("status", "COMPLETED") }
+        writableDatabase.update(
+            TABLE_RESERVATIONS,
+            values,
+            "venue_id = ? AND area_name = ? AND status IN ('ACTIVE', 'CHECKED_IN')",
+            arrayOf(venueId, areaName)
+        )
+    }
+
     fun getAllTableSessions(): List<TableSession> {
         val sessions = mutableListOf<TableSession>()
         val db = readableDatabase

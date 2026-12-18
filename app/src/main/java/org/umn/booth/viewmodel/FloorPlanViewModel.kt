@@ -220,6 +220,10 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
         }
         endingSession = true
         viewModelScope.launch {
+            repository.finishReservationsForTable(
+                session.venueId,
+                "${session.tableNumber} • ${session.locationArea}"
+            )
             repository.updateTableStatus(session.id, "Available", "Table")
             _uiState.update { it.copy(session = null, availableSessions = emptyList()) }
             onFinished()

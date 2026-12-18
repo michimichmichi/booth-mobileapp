@@ -400,6 +400,18 @@ class BoothRepository(context: Context) {
         }
     }
 
+    suspend fun finishReservationsForTable(venueId: String, areaName: String) = withContext(Dispatchers.IO) {
+        dbHelper.finishReservationsForTable(venueId, areaName)
+        val synced = isOnline() && SupabaseClient.finishReservationsForTable(venueId, areaName)
+        if (!synced) {
+            dbHelper.enqueueOperation(
+                "reservations-finish-$venueId-${areaName.hashCode()}",
+                "RESERVATIONS_FINISH_TABLE",
+                JSONObject().put("venue_id", venueId).put("area_name", areaName).toString()
+            )
+        }
+    }
+
     suspend fun updateTableStatus(sessionId: String, status: String, circleTitle: String?) = withContext(Dispatchers.IO) {
         dbHelper.updateTableStatus(sessionId, status, circleTitle)
         if (isOnline()) {
@@ -699,6 +711,7 @@ class BoothRepository(context: Context) {
                 )
                 "RESERVATION_CHECKIN" -> SupabaseClient.checkInReservation(payload.getString("ticket_code"))
                 "RESERVATION_FINISH" -> SupabaseClient.finishReservation(payload.getString("ticket_code"))
+                "RESERVATIONS_FINISH_TABLE" -> SupabaseClient.finishReservationsForTable(payload.getString("venue_id"), payload.getString("area_name"))
                 "RESERVATION_PAID" -> SupabaseClient.markReservationPaid(
                     payload.getString("ticket_code"),
                     payload.optInt("amount"),

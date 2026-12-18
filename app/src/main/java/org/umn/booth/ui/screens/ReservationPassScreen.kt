@@ -461,6 +461,17 @@ fun ReservationPassScreen(
 
                         Spacer(modifier = Modifier.height(18.dp))
 
+                        if (historyTickets.isNotEmpty()) {
+                            Button(
+                                onClick = onFinishSession,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                            ) {
+                                Text("Leave a review", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+                        }
+
                         Button(
                             onClick = onExploreClick,
                             shape = RoundedCornerShape(12.dp),
