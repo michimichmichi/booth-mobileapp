@@ -172,6 +172,7 @@ fun CommunityScreen(
     }
 
     LaunchedEffect(Unit) {
+        repository.getVenues()
         repository.getJoinedCommunityIds().forEach { id ->
             repository.getCommunityById(id)?.let { community ->
                 joinedCommunities.removeAll { it.id == community.id }
@@ -380,7 +381,7 @@ fun CommunityScreen(
                 CommunityItemCard(
                     community = community,
                     onOpenSession = {
-                        val target = community.venueId.ifBlank { community.tableSessionId }
+                        val target = community.tableSessionId.ifBlank { community.venueId }
                         if (target.isNotBlank()) onCommunityTableClick(target)
                     },
                     isSaved = community.id in savedCommunityIds,
@@ -419,7 +420,7 @@ fun CommunityScreen(
                     CommunityItemCard(
                         community = community,
                         onOpenSession = {
-                            val target = community.venueId.ifBlank { community.tableSessionId }
+                            val target = community.tableSessionId.ifBlank { community.venueId }
                             if (target.isNotBlank()) onCommunityTableClick(target)
                         },
                         isSaved = true,
