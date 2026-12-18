@@ -31,11 +31,13 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -104,6 +106,15 @@ fun CommunityScreen(
     val scope = rememberCoroutineScope()
 
     val joinedCommunities = remember { mutableStateListOf<JoinedCommunity>() }
+    val savedCommunityPrefs = remember {
+        context.getSharedPreferences(
+            "booth_saved_communities_${SupabaseClient.currentUserId() ?: "guest"}",
+            android.content.Context.MODE_PRIVATE
+        )
+    }
+    var savedCommunityIds by remember {
+        mutableStateOf(savedCommunityPrefs.all.filterValues { it == true }.keys)
+    }
 
     suspend fun redeemInviteCode(rawCode: String) {
         if (isJoining) return
@@ -362,12 +373,6 @@ fun CommunityScreen(
                         fontSize = 17.sp,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    Text(
-                        text = "Saved",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
                 }
             }
 
@@ -377,8 +382,56 @@ fun CommunityScreen(
                     onOpenSession = {
                         val target = community.venueId.ifBlank { community.tableSessionId }
                         if (target.isNotBlank()) onCommunityTableClick(target)
+                    },
+                    isSaved = community.id in savedCommunityIds,
+                    onSaveToggle = {
+                        val next = savedCommunityIds.toMutableSet().apply {
+                            if (!add(community.id)) remove(community.id)
+                        }.toSet()
+                        savedCommunityIds = next
+                        savedCommunityPrefs.edit().clear().apply {
+                            next.forEach { putBoolean(it, true) }
+                        }.apply()
                     }
                 )
+            }
+
+            item {
+                Text(
+                    text = "Saved Communities (${joinedCommunities.count { it.id in savedCommunityIds }})",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+
+            val savedCommunities = joinedCommunities.filter { it.id in savedCommunityIds }
+            if (savedCommunities.isEmpty()) {
+                item {
+                    Text(
+                        text = "Communities you like will appear here.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp
+                    )
+                }
+            } else {
+                items(savedCommunities) { community ->
+                    CommunityItemCard(
+                        community = community,
+                        onOpenSession = {
+                            val target = community.venueId.ifBlank { community.tableSessionId }
+                            if (target.isNotBlank()) onCommunityTableClick(target)
+                        },
+                        isSaved = true,
+                        onSaveToggle = {
+                            val next = savedCommunityIds.toMutableSet().apply { remove(community.id) }.toSet()
+                            savedCommunityIds = next
+                            savedCommunityPrefs.edit().clear().apply {
+                                next.forEach { putBoolean(it, true) }
+                            }.apply()
+                        }
+                    )
+                }
             }
 
         }
@@ -388,7 +441,9 @@ fun CommunityScreen(
 @Composable
 private fun CommunityItemCard(
     community: JoinedCommunity,
-    onOpenSession: () -> Unit
+    onOpenSession: () -> Unit,
+    isSaved: Boolean = false,
+    onSaveToggle: () -> Unit = {}
 ) {
     val context = LocalContext.current
     Card(
@@ -419,21 +474,31 @@ private fun CommunityItemCard(
                     )
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = BoothSuccess.copy(alpha = 0.12f)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = BoothSuccess.copy(alpha = 0.12f)
                     ) {
-                        Box(modifier = Modifier.size(6.dp).background(BoothSuccess, CircleShape))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "Joined",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = BoothSuccess
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(modifier = Modifier.size(6.dp).background(BoothSuccess, CircleShape))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Joined",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = BoothSuccess
+                            )
+                        }
+                    }
+                    IconButton(onClick = onSaveToggle, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            imageVector = if (isSaved) Icons.Default.Star else Icons.Default.StarBorder,
+                            contentDescription = if (isSaved) "Remove saved community" else "Save community",
+                            tint = if (isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
