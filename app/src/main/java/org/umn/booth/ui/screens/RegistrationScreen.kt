@@ -130,7 +130,7 @@ fun RegistrationScreen(
         },
         bottomBar = {
             Surface(
-                modifier = Modifier.fillMaxWidth().navigationBarsPadding(),
+                modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding(),
                 color = MaterialTheme.colorScheme.background
             ) {
                 Column(
@@ -190,7 +190,6 @@ fun RegistrationScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .imePadding()
-                .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 8.dp)
         ) {
