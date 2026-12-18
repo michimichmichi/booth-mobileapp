@@ -215,7 +215,6 @@ fun ReservationPassScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
 
-            // SCENARIO 1: ACTIVE PASS AVAILABLE
             if (isLoading) {
                 CircularProgressIndicator(modifier = Modifier.padding(top = 48.dp))
                 Text("Loading your reservation…", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp))
@@ -315,7 +314,6 @@ fun ReservationPassScreen(
 
                         Spacer(modifier = Modifier.height(20.dp))
 
-                        // QR Code Viewfinder Box
                         Box(
                             modifier = Modifier
                                 .size(210.dp)
@@ -363,7 +361,6 @@ fun ReservationPassScreen(
 
                         androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
-                        // Pre-Order Receipt Accordion
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -418,7 +415,6 @@ fun ReservationPassScreen(
                     }
                 }
             } else {
-                // SCENARIO 2: NO ACTIVE PASS (Show friendly empty state)
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(20.dp),
@@ -478,7 +474,6 @@ fun ReservationPassScreen(
                 }
             }
 
-            // PAST RESERVATION HISTORY SECTION
             if (historyTickets.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(24.dp))
 

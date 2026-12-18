@@ -73,8 +73,6 @@ fun ProfilePictureScreen(
     var capturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
     val context = LocalContext.current
 
-    // The reference photo may come from the camera or the user's gallery.
-    // FaceVerificationScreen still requires a new live camera capture later.
     val galleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->

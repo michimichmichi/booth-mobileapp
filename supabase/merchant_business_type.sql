@@ -1,5 +1,5 @@
--- Merchant onboarding: persist the business type chosen during account creation.
--- This changes schema only; it does not delete or rewrite existing test data.
+-- Stores the merchant business type.
+-- Does not modify existing data.
 alter table public.merchant_accounts
     add column if not exists business_type text not null default 'RESTAURANT';
 

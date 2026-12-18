@@ -125,7 +125,6 @@ object SupabaseClient {
                     setBody(JSONObject().put("email", trimmedEmail).toString())
                 }
                 if (authResponse.status.value !in 200..299) {
-                    // Best-effort rollback so profile and auth email do not diverge.
                     if (originalEmail != null) {
                         httpClient.patch("$supabaseUrl/rest/v1/profiles?id=eq.$userId") {
                             header("apikey", supabaseAnonKey)
@@ -455,9 +454,6 @@ object SupabaseClient {
         if (!isConfigured() || !isAuthenticated() || bucket !in setOf("venue-images", "menu-images") || storageKey.isBlank()) return null
         return try {
             val bytes = ByteArrayOutputStream().use { output -> bitmap.compress(Bitmap.CompressFormat.JPEG, 88, output); output.toByteArray() }
-            // Keep the venue id as the first storage folder: the bucket RLS policies use
-            // that folder to verify merchant ownership. Sanitize each segment independently
-            // so a slash cannot turn a valid merchant path into an unrelated flat filename.
             val path = storageKey.split('/')
                 .filter { it.isNotBlank() && it != "." && it != ".." }
                 .joinToString("/") { it.replace(Regex("[^A-Za-z0-9._-]"), "_") }
@@ -564,8 +560,6 @@ object SupabaseClient {
         )
     }
 
-    /** JSONObject.optString turns JSON null into the literal string "null".
-     *  Keep nullable Supabase columns nullable so open tables are not treated as closed. */
     private fun nullableString(value: JSONObject, key: String): String? {
         val raw = value.opt(key) ?: return null
         if (raw == JSONObject.NULL) return null
@@ -1162,9 +1156,6 @@ object SupabaseClient {
                 put("host_initials", session.hostInitials)
                 put("total_seats", session.totalSeats)
                 put("filled_seats", session.filledSeats)
-                // An open merchant space must explicitly remain open. This also
-                // protects against older projects that accidentally assigned a
-                // default value to closed_at.
                 put("opened_at", session.openedAt?.let { it } ?: JSONObject.NULL)
                 put("closed_at", session.closedAt?.let { it } ?: JSONObject.NULL)
                 put("is_sport", session.isSport)

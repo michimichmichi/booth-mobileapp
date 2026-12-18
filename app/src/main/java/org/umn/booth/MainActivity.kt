@@ -42,8 +42,6 @@ class MainActivity : ComponentActivity() {
         SupabaseClient.initialize(this)
         scheduleBackgroundSync()
         lifecycleScope.launch {
-            // Refresh a persisted Supabase session before screens start making protected
-            // requests. Expired sessions are cleared by the client and require sign-in again.
             SupabaseClient.refreshSession()
         }
         enableEdgeToEdge()

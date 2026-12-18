@@ -1,7 +1,6 @@
--- DESTRUCTIVE: removes all BOOTH application data from this Supabase project.
--- Run this only in the intended project. It does not delete the Auth users;
--- remove those separately from Authentication > Users. Storage files must be
--- removed from Storage > Files because Supabase blocks direct SQL deletes there.
+-- Destructive: removes BOOTH application data.
+-- Run only in the intended project.
+-- Remove Auth users and Storage files separately.
 
 begin;
 

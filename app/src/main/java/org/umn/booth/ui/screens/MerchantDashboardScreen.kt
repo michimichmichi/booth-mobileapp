@@ -141,7 +141,6 @@ fun MerchantDashboardScreen(
     val scope = rememberCoroutineScope()
 
     var selectedTab by remember { mutableIntStateOf(0) }
-    // Merchant navigation starts on the floor plan; the old Overview tab was removed.
     var bottomTab by remember { mutableIntStateOf(1) }
     var venue by remember { mutableStateOf<org.umn.booth.data.model.Venue?>(null) }
     var tables by remember { mutableStateOf<List<TableSession>>(emptyList()) }
@@ -357,7 +356,6 @@ fun MerchantDashboardScreen(
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Live Stats Row
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -436,7 +434,6 @@ fun MerchantDashboardScreen(
                 }
             }
 
-            // TAB 0: INTERACTIVE MERCHANT FLOOR PLAN MAP
             if (bottomTab != 0 && selectedTab == 0) {
                 item {
                     Column {
@@ -456,7 +453,6 @@ fun MerchantDashboardScreen(
 
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        // Floor Plan Legend
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -586,7 +582,6 @@ fun MerchantDashboardScreen(
                 }
             }
 
-            // TAB 2: LIVE ORDERS (from real SQLite reservations)
             if (bottomTab != 0 && selectedTab == 2) {
                 val liveOrders = orders.filter { it.status.uppercase() in setOf("ACTIVE", "CHECKED_IN") }
                 if (liveOrders.isEmpty() && !isLoading) {

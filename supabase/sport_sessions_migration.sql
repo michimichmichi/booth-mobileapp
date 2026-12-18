@@ -1,5 +1,5 @@
--- Run once in Supabase after the existing schema.
--- Merchants own court_price; the customer who opens a sports session owns player_limit.
+-- Run once after the existing schema.
+-- Merchants own court_price; customers own player_limit.
 
 alter table public.table_sessions
   add column if not exists is_sport boolean not null default false,

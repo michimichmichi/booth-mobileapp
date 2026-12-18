@@ -73,8 +73,6 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 directSession.closedAt == null &&
                 (directSession.circleType != "Booked" || isHost) &&
                 (directSession.filledSeats < directSession.capacity() || isHost)
-            // Opening a venue starts with an unhosted space so the customer can become its host.
-            // Opening an existing table still uses the direct hosted session.
             val session = when {
                 directSession != null -> if (directOpenable) directSession else null
                 else -> availableTables.firstOrNull { it.hostName.isBlank() } ?: availableTables.firstOrNull()
@@ -174,15 +172,11 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
             }
             val tNum = currentSession.tableNumber
             val area = currentSession.locationArea
-            // The pass identifier is generated locally so it is available offline, but it is
-            // globally unique when it is later uploaded to the reservations table.
             val code = "BTH-${UUID.randomUUID().toString().replace("-", "").take(12).uppercase(Locale.US)}"
 
             val itemsList = state.menuItems.filter { (state.quantities[it.id] ?: 0) > 0 }
                 .map { "${state.quantities[it.id]}x ${it.name}" }
             val summary = if (itemsList.isNotEmpty()) itemsList.joinToString(", ") else "Seat booking (no pre-order)"
-            // A per-court charge is paid once by the host to the venue. Other players do not
-            // transfer money to the host; per-person pricing charges each player directly.
             val courtCharge = if (sportSession && currentSession.courtPrice > 0) {
                 if (currentSession.pricingMode == "PER_PERSON" || currentSession.hostUserId == null) currentSession.courtPrice else 0
             } else 0

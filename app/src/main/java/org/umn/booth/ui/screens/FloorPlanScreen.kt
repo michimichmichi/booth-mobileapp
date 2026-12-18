@@ -233,7 +233,6 @@ fun FloorPlanScreen(
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
         ) {
-            // Header Image & Navigation
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -343,7 +342,6 @@ fun FloorPlanScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Floor Plan Tables Grid (Visual Layout)
                 val filteredSessions = if (selectedZone == "All Zones") {
                     allSessions
                 } else {
@@ -436,7 +434,6 @@ fun FloorPlanScreen(
 
                 Spacer(modifier = Modifier.height(24.dp))
 
-                // SECTION 2: TABLE & REAL-TIME SEAT SELECTOR
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(18.dp),
@@ -488,8 +485,6 @@ fun FloorPlanScreen(
 
                         Spacer(modifier = Modifier.height(16.dp))
 
-                        // Keep the floor plan bounded and predictable. Sports use a court
-                        // layout; regular tables use compact rows around the table.
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -543,7 +538,6 @@ fun FloorPlanScreen(
                             }
 
                             if (isSportSession) {
-                                // A bounded court: players are split across both sides of the net.
                                 Column(
                                     modifier = Modifier
                                         .align(Alignment.Center)
@@ -598,7 +592,6 @@ fun FloorPlanScreen(
 
                         Spacer(modifier = Modifier.height(14.dp))
 
-                        // Interactive Seat Picker Pills
                         Text(
                             text = "Choose Your Seat:",
                             fontSize = 12.sp,

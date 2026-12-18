@@ -119,13 +119,10 @@ class BoothRepository(context: Context) {
     suspend fun checkInReservation(ticketCode: String, venueId: String? = null): Boolean = withContext(Dispatchers.IO) {
         if (ticketCode.isBlank()) return@withContext false
         if (isOnline()) {
-            // Only update the offline cache after Supabase authorizes the merchant check-in.
             val accepted = SupabaseClient.checkInReservation(ticketCode, venueId)
             if (accepted) dbHelper.markReservationCheckedIn(ticketCode)
             accepted
         } else {
-            // Offline merchant check-in is allowed for the demo; it remains local until the
-            // next sync, but only for a reservation already cached for this venue.
             val cached = dbHelper.getReservationByCode(ticketCode)
             if (cached == null || cached.status != "ACTIVE" || (venueId != null && cached.venueId != venueId)) {
                 return@withContext false

@@ -1,5 +1,5 @@
--- Run this in Supabase SQL Editor.
--- The Android app uses the public anon key, so these tables must have RLS policies.
+-- Run in Supabase SQL Editor.
+-- Keep RLS enabled for the public client.
 
 insert into storage.buckets (id, name, public)
 values ('profile-images', 'profile-images', true)
@@ -592,7 +592,7 @@ grant execute on function public.claim_next_merchant_venue() to authenticated;
 grant execute on function public.create_merchant_venue(text, text) to authenticated;
 grant execute on function public.book_table_session(text, integer, text, text) to authenticated;
 
--- Add real venue records through the dashboard or your own admin tool.
--- Do not put a service-role key in the Android app.
+-- Add real venues through the dashboard.
+-- Never store a service-role key in the app.
 
 

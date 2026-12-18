@@ -374,7 +374,6 @@ fun BoothNavGraph(
                         scope.launch {
                             try {
                                 if (pendingSignupEmail.isBlank()) {
-                                    // Existing account: verification is the only step to save.
                                     if (SupabaseClient.markFaceVerified()) {
                                         navController.navigate(Screen.Explore.route) {
                                             popUpTo(0) { inclusive = true }

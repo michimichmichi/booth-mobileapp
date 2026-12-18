@@ -53,7 +53,6 @@ class ExploreViewModel(application: Application) : AndroidViewModel(application)
         if (!_uiState.value.userLocation.isManual) detectLocation()
     }
 
-    /** Keep GPS/network fixes flowing while Explore is open, even if the chosen location is manual. */
     fun startLocationUpdates() {
         if (locationUpdatesHandle != null) return
         locationUpdatesHandle = LocationHelper.startLocationUpdates(getApplication()) { fix ->

@@ -125,9 +125,7 @@ object LocationHelper {
                 }
             }
         } catch (_: SecurityException) {
-            // Permission revoked or not granted
         } catch (_: Exception) {
-            // Location service temporarily unavailable
         }
 
         return null
@@ -207,7 +205,6 @@ object LocationHelper {
         return !(latitude == 0.0 && longitude == 0.0)
     }
 
-    /** Great-circle distance in kilometers on the WGS-84 ellipsoid. */
     fun calculateDistanceKm(userLat: Double, userLng: Double, venueLat: Double, venueLng: Double): Double {
         val results = FloatArray(1)
         Location.distanceBetween(userLat, userLng, venueLat, venueLng, results)

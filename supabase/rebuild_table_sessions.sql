@@ -1,4 +1,4 @@
--- Destructive table-session rebuild. Run after schema.sql when resetting table logic.
+-- Destructive rebuild. Run after schema.sql.
 begin;
 drop table if exists public.table_sessions cascade;
 

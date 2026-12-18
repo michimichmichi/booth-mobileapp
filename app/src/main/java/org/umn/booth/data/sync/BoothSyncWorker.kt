@@ -11,11 +11,6 @@ import androidx.work.WorkerParameters
 import org.umn.booth.data.network.SupabaseClient
 import org.umn.booth.data.repository.BoothRepository
 
-/**
- * Pushes queued SQLite operations when Android reports a usable network.
- * The worker is idempotent because the repository keeps stable operation keys
- * and the remote writes use upsert/duplicate-safe operations.
- */
 class BoothSyncWorker(
     appContext: Context,
     workerParams: WorkerParameters
@@ -52,7 +47,6 @@ class BoothSyncWorker(
                     .build()
             )
         } catch (_: SecurityException) {
-            // Notifications are optional if the user denied the runtime permission.
         }
     }
 }

@@ -237,7 +237,6 @@ fun MerchantLoginScreen(
                                 formMessage = "Enter your name, a valid email, and a password of at least 6 characters."
                                 return@launch
                             }
-                            // Do not reuse an unrelated customer session for a merchant sign-in/sign-up.
                             SupabaseClient.signOut()
                             val valid = if (signup) {
                                 SupabaseClient.signUp(email, passwordInput, fullNameInput, "")
@@ -254,8 +253,6 @@ fun MerchantLoginScreen(
                                     SupabaseClient.createMerchantVenue(fullNameInput, businessType)
                                         ?: ""
                                 } else {
-                                    // Signing in never claims or creates a branch. Only a
-                                    // previously provisioned merchant account may enter the dashboard.
                                     SupabaseClient.getLinkedMerchantVenue() ?: ""
                                 }
                                 if (accountVenueId.isNotBlank()) {

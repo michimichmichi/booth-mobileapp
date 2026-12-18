@@ -1,5 +1,5 @@
--- Optional demo data for tomorrow's walkthrough.
--- Run schema.sql first, then run this file in Supabase SQL Editor.
+-- Optional demo data.
+-- Run schema.sql first.
 
 insert into public.venues
   (id, name, category, address, distance_km, rating, review_count, price_range,
@@ -87,8 +87,8 @@ values
 on conflict (id) do update set
   name = excluded.name, member_count = excluded.member_count, next_session = excluded.next_session;
 
--- Create these three users once in Authentication > Users, then run this block.
--- Passwords must be created through Supabase Auth and are never stored in this file.
+-- Create the users in Supabase Auth first.
+-- Passwords are not stored here.
 insert into public.merchant_accounts (user_id, venue_id, role)
 select u.id, v.venue_id, 'manager'
 from (values

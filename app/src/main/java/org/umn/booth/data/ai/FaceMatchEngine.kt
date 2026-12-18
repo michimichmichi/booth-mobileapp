@@ -31,7 +31,6 @@ data class FaceBiometricComparison(
 
 object FaceMatchEngine {
 
-    // Minimum biometric threshold for face matching (68%)
     const val MATCH_THRESHOLD_PERCENT = 68
 
 
@@ -122,7 +121,6 @@ object FaceMatchEngine {
         }
 
 
-        // Hash
         val profileFaceCrop = profileResult.croppedFace ?: profileBitmap
         val liveFaceCrop = liveResult.croppedFace ?: liveBitmap
 
@@ -130,10 +128,8 @@ object FaceMatchEngine {
         val liveHash = computeDifferenceHash(liveFaceCrop, 16, 16)
         val hashSimilarity = computeHashSimilarity(profileHash, liveHash)
 
-        //color
         val colorSimilarity = computeColorHistogramSimilarity(profileFaceCrop, liveFaceCrop)
 
-        //landmark
         val eyeDelta = abs(profileResult.eyeDistance - liveResult.eyeDistance)
         val geometryScore = (1.0f - (eyeDelta / 0.12f)).coerceIn(0.1f, 1.0f)
 
@@ -158,7 +154,6 @@ object FaceMatchEngine {
         )
     }
 
-    //gradient and features
     private fun computeDifferenceHash(src: Bitmap, width: Int, height: Int): BooleanArray {
         val scaled = Bitmap.createScaledBitmap(src, width + 1, height, true)
         val hash = BooleanArray(width * height)
@@ -190,12 +185,10 @@ object FaceMatchEngine {
         return matchingBits.toFloat() / totalBits.toFloat()
     }
 
-   // skintone comparison
     private fun computeColorHistogramSimilarity(bmp1: Bitmap, bmp2: Bitmap): Float {
         val hist1 = computeCbCrHistogram(bmp1)
         val hist2 = computeCbCrHistogram(bmp2)
 
-        // Histogram intersection
         var intersection = 0f
         var sum1 = 0f
         var sum2 = 0f

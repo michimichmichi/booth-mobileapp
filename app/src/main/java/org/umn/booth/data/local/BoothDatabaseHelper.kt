@@ -130,14 +130,9 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
             """.trimIndent()
         )
 
-        // Records are created from the configured Supabase project. The local database
-        // is an offline cache and must never manufacture demo records.
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Preserve the user's offline cache across app updates. Older builds already
-        // contain the core tables; only add the columns/tables introduced by newer
-        // synchronization features.
         if (oldVersion < 7) {
             db.execSQL(
                 "CREATE TABLE IF NOT EXISTS $TABLE_PENDING_OPERATIONS (" +
@@ -158,7 +153,6 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
         }
     }
 
-    // Local storage is the offline cache plus a durable write queue.
     fun getAllVenues(): List<Venue> {
         val venues = mutableListOf<Venue>()
         val db = readableDatabase
@@ -388,9 +382,6 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
         return null
     }
 
-    /**
-     * Strictly filters table sessions for one specific venue. Never mixes tables!
-     */
     fun getTableSessionsByVenue(venueId: String): List<TableSession> {
         val sessions = mutableListOf<TableSession>()
         val db = readableDatabase
@@ -562,9 +553,6 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
         writableDatabase.update(TABLE_RESERVATIONS, values, "ticket_code = ?", arrayOf(ticketCode))
     }
 
-    /**
-     * Marks the reservation as COMPLETED so it moves to History and does not repeat as active pass.
-     */
     fun finishReservation(ticketCode: String) {
         val db = writableDatabase
         val cv = ContentValues().apply {
@@ -573,9 +561,6 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
         db.update(TABLE_RESERVATIONS, cv, "ticket_code = ?", arrayOf(ticketCode))
     }
 
-    /**
-     * Returns the currently active ongoing reservation, or null if none.
-     */
     fun getAllTableSessions(): List<TableSession> {
         val sessions = mutableListOf<TableSession>()
         val db = readableDatabase
@@ -680,9 +665,6 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
         return null
     }
 
-    /**
-     * Returns finished/past reservation history.
-     */
     fun getReservationHistory(): List<ReservationTicket> {
         val list = mutableListOf<ReservationTicket>()
         val db = readableDatabase
@@ -863,7 +845,6 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
     fun getPendingReservations(): List<ReservationTicket> {
         val list = mutableListOf<ReservationTicket>()
         val db = readableDatabase
-        // Stop retrying permanently failing uploads after the shared pending-operation limit.
         val cursor = db.rawQuery("SELECT * FROM $TABLE_RESERVATIONS WHERE sync_status = 'PENDING' AND sync_attempts < 5", null)
         cursor.use { c ->
             while (c.moveToNext()) {

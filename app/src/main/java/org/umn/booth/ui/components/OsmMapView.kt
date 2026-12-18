@@ -22,7 +22,6 @@ import org.osmdroid.views.overlay.Marker
 
 private class MapTarget(var latitude: Double, var longitude: Double, var hasFocus: Boolean = false)
 
-/** OpenStreetMap (osmdroid) preview with a single pin; taps optionally move the pin. */
 @Composable
 fun OsmMapView(
     latitude: Double,

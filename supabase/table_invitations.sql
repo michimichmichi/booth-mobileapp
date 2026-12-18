@@ -1,4 +1,4 @@
--- Run once in Supabase SQL Editor to enable friend-to-table invitations.
+-- Run once in Supabase SQL Editor.
 create table if not exists public.table_invitations (
   id uuid primary key default gen_random_uuid(),
   inviter_id uuid not null references auth.users(id) on delete cascade,
