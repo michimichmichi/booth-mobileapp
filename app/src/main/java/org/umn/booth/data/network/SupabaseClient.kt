@@ -75,6 +75,8 @@ object SupabaseClient {
     private val refreshMutex = Mutex()
     var lastAuthError: String? = null
         private set
+    var lastTableInvitationError: String? = null
+        private set
 
     fun initialize(context: Context) {
         authPrefs = context.applicationContext.getSharedPreferences("booth_auth", Context.MODE_PRIVATE)
@@ -782,8 +784,16 @@ object SupabaseClient {
         hostName: String,
         hostInitials: String
     ): Boolean {
+        lastTableInvitationError = null
         val inviterId = currentUserId() ?: return false
-        if (!isConfigured() || inviteeId.isBlank() || tableSessionId.isBlank()) return false
+        if (!isConfigured()) {
+            lastTableInvitationError = "The service is not configured."
+            return false
+        }
+        if (inviteeId.isBlank() || tableSessionId.isBlank()) {
+            lastTableInvitationError = "The friend or table is missing."
+            return false
+        }
         return try {
             val body = JSONObject().apply {
                 put("inviter_id", inviterId)
@@ -803,7 +813,17 @@ object SupabaseClient {
                 contentType(ContentType.Application.Json)
                 setBody(body.toString())
             }
-            response.status.value in 200..299
+            if (response.status.value in 200..299) {
+                true
+            } else {
+                val body = response.bodyAsText()
+                lastTableInvitationError = runCatching {
+                    JSONObject(body).optString("message")
+                        .ifBlank { JSONObject(body).optString("details") }
+                }.getOrNull()?.takeIf { it.isNotBlank() }
+                    ?: "Invitation was rejected by Supabase (${response.status.value})."
+                false
+            }
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { false }
     }
 

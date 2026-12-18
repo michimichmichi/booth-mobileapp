@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import org.umn.booth.data.repository.BoothRepository
+import org.umn.booth.data.network.SupabaseClient
 import org.umn.booth.data.model.TableInvitation
 import org.umn.booth.data.model.TableSession
 import org.umn.booth.ui.components.InitialsAvatar
@@ -437,7 +438,8 @@ fun FriendsScreen(
                                             inviteFriendName = null
                                             inviteFriendId = null
                                         }
-                                        else -> tableInviteError = "Couldn’t send the invitation."
+                                        else -> tableInviteError = SupabaseClient.lastTableInvitationError
+                                            ?: "Couldn’t send the invitation."
                                     }
                                         }
                                     }
