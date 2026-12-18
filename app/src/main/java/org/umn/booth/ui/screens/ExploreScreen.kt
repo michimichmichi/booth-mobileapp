@@ -120,7 +120,7 @@ fun ExploreScreen(
         if (isGranted && (pendingUseCurrentLocation || !viewModel.uiState.value.userLocation.isManual)) {
             viewModel.useCurrentLocation()
         } else if (pendingUseCurrentLocation) {
-            Toast.makeText(context, "Location permission is required to use your current location.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Location permission is required.", Toast.LENGTH_SHORT).show()
         }
         pendingUseCurrentLocation = false
     }
@@ -501,7 +501,7 @@ fun ExploreScreen(
                 }
                 filteredVenues.isEmpty() -> item {
                     Text(
-                        text = if (!uiState.isOnline) "You are offline and no venues are cached yet." else "No venues match your search.",
+                        text = if (!uiState.isOnline) "Offline" else "No matching locations found.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(24.dp)
                     )

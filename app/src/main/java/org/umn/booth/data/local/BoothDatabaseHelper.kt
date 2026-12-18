@@ -24,6 +24,7 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
         const val TABLE_RESERVATIONS = "reservations"
         const val TABLE_MENU_ITEMS = "menu_items"
         const val TABLE_PENDING_OPERATIONS = "pending_operations"
+        const val TABLE_PENDING_REVIEWS = "pending_reviews"
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -87,6 +88,9 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
                 is_sport INTEGER NOT NULL DEFAULT 0,
                 court_price INTEGER NOT NULL DEFAULT 0,
                 player_limit INTEGER NOT NULL DEFAULT 0,
+                pricing_mode TEXT NOT NULL DEFAULT 'PER_HOUR',
+                availability_start TEXT NOT NULL DEFAULT '',
+                availability_end TEXT NOT NULL DEFAULT '',
                 tags TEXT NOT NULL,
                 members TEXT NOT NULL
             )
@@ -127,14 +131,22 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
             """.trimIndent()
         )
 
-        // Records are created from the configured Supabase project. The local database
-        // is an offline cache and must never manufacture demo records.
+        db.execSQL(
+            """
+            CREATE TABLE $TABLE_PENDING_REVIEWS (
+                reservation_id TEXT PRIMARY KEY,
+                venue_id TEXT NOT NULL,
+                rating INTEGER NOT NULL,
+                body TEXT NOT NULL,
+                tags TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Preserve the user's offline cache across app updates. Older builds already
-        // contain the core tables; only add the columns/tables introduced by newer
-        // synchronization features.
         if (oldVersion < 7) {
             db.execSQL(
                 "CREATE TABLE IF NOT EXISTS $TABLE_PENDING_OPERATIONS (" +
@@ -143,6 +155,16 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
         }
         if (oldVersion < 10) {
             runCatching { db.execSQL("ALTER TABLE $TABLE_PENDING_OPERATIONS ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0") }
+            runCatching { db.execSQL("ALTER TABLE $TABLE_SESSIONS ADD COLUMN pricing_mode TEXT NOT NULL DEFAULT 'PER_HOUR'") }
+            runCatching { db.execSQL("ALTER TABLE $TABLE_SESSIONS ADD COLUMN availability_start TEXT NOT NULL DEFAULT ''") }
+            runCatching { db.execSQL("ALTER TABLE $TABLE_SESSIONS ADD COLUMN availability_end TEXT NOT NULL DEFAULT ''") }
+        }
+        if (oldVersion < 11) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS $TABLE_PENDING_REVIEWS (" +
+                    "reservation_id TEXT PRIMARY KEY, venue_id TEXT NOT NULL, rating INTEGER NOT NULL, " +
+                    "body TEXT NOT NULL, tags TEXT NOT NULL, created_at INTEGER NOT NULL)"
+            )
         }
         if (oldVersion < 8) {
             runCatching { db.execSQL("ALTER TABLE $TABLE_SESSIONS ADD COLUMN opened_at TEXT") }
@@ -153,14 +175,8 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
             runCatching { db.execSQL("ALTER TABLE $TABLE_SESSIONS ADD COLUMN court_price INTEGER NOT NULL DEFAULT 0") }
             runCatching { db.execSQL("ALTER TABLE $TABLE_SESSIONS ADD COLUMN player_limit INTEGER NOT NULL DEFAULT 0") }
         }
-        if (oldVersion < 11) {
-            runCatching { db.execSQL("ALTER TABLE $TABLE_RESERVATIONS ADD COLUMN sync_attempts INTEGER NOT NULL DEFAULT 0") }
-            runCatching { db.execSQL("ALTER TABLE $TABLE_VENUES ADD COLUMN latitude REAL NOT NULL DEFAULT -6.2558") }
-            runCatching { db.execSQL("ALTER TABLE $TABLE_VENUES ADD COLUMN longitude REAL NOT NULL DEFAULT 106.6293") }
-        }
     }
 
-    // Local storage is the offline cache plus a durable write queue.
     fun getAllVenues(): List<Venue> {
         val venues = mutableListOf<Venue>()
         val db = readableDatabase
@@ -312,6 +328,19 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
         return operations
     }
 
+    fun getPendingOperationCount(): Int = readableDatabase.rawQuery(
+        "SELECT COUNT(*) FROM $TABLE_PENDING_OPERATIONS", null
+    ).use { cursor ->
+        if (cursor.moveToFirst()) cursor.getInt(0) else 0
+    }
+
+    fun getPendingOperationFailureCount(minAttempts: Int): Int = readableDatabase.rawQuery(
+        "SELECT COUNT(*) FROM $TABLE_PENDING_OPERATIONS WHERE attempts >= ?",
+        arrayOf(minAttempts.toString())
+    ).use { cursor ->
+        if (cursor.moveToFirst()) cursor.getInt(0) else 0
+    }
+
     fun removeOperation(id: String) {
         writableDatabase.delete(TABLE_PENDING_OPERATIONS, "id = ?", arrayOf(id))
     }
@@ -384,9 +413,6 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
         return null
     }
 
-    /**
-     * Strictly filters table sessions for one specific venue. Never mixes tables!
-     */
     fun getTableSessionsByVenue(venueId: String): List<TableSession> {
         val sessions = mutableListOf<TableSession>()
         val db = readableDatabase
@@ -411,6 +437,9 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
             val sportIdx = c.getColumnIndexOrThrow("is_sport")
             val courtPriceIdx = c.getColumnIndexOrThrow("court_price")
             val playerLimitIdx = c.getColumnIndexOrThrow("player_limit")
+            val pricingModeIdx = c.getColumnIndexOrThrow("pricing_mode")
+            val availabilityStartIdx = c.getColumnIndexOrThrow("availability_start")
+            val availabilityEndIdx = c.getColumnIndexOrThrow("availability_end")
             val tagIdx = c.getColumnIndexOrThrow("tags")
             val memIdx = c.getColumnIndexOrThrow("members")
 
@@ -424,7 +453,9 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
                             name = parts[0],
                             initials = parts[1],
                             isHost = parts[2].toBoolean(),
-                            seatNumber = parts[3].toIntOrNull() ?: 1
+                            seatNumber = parts[3].toIntOrNull() ?: 1,
+                            paymentStatus = parts.getOrNull(4) ?: "PENDING",
+                            userId = parts.getOrNull(5)?.takeIf { it.isNotBlank() }
                         )
                     } else null
                 }
@@ -451,7 +482,10 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
                         closedAt = c.getString(closedAtIdx),
                         isSport = c.getInt(sportIdx) != 0,
                         courtPrice = c.getInt(courtPriceIdx),
-                        playerLimit = c.getInt(playerLimitIdx)
+                        playerLimit = c.getInt(playerLimitIdx),
+                        pricingMode = c.getString(pricingModeIdx),
+                        availabilityStart = c.getString(availabilityStartIdx),
+                        availabilityEnd = c.getString(availabilityEndIdx)
                     )
                 )
             }
@@ -473,7 +507,9 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
                             name = parts[0],
                             initials = parts[1],
                             isHost = parts[2].toBoolean(),
-                            seatNumber = parts[3].toIntOrNull() ?: 1
+                            seatNumber = parts[3].toIntOrNull() ?: 1,
+                            paymentStatus = parts.getOrNull(4) ?: "PENDING",
+                            userId = parts.getOrNull(5)?.takeIf { it.isNotBlank() }
                         )
                     } else null
                 }
@@ -499,7 +535,10 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
                     closedAt = c.getString(c.getColumnIndexOrThrow("closed_at")),
                     isSport = c.getInt(c.getColumnIndexOrThrow("is_sport")) != 0,
                     courtPrice = c.getInt(c.getColumnIndexOrThrow("court_price")),
-                    playerLimit = c.getInt(c.getColumnIndexOrThrow("player_limit"))
+                    playerLimit = c.getInt(c.getColumnIndexOrThrow("player_limit")),
+                    pricingMode = c.getString(c.getColumnIndexOrThrow("pricing_mode")),
+                    availabilityStart = c.getString(c.getColumnIndexOrThrow("availability_start")),
+                    availabilityEnd = c.getString(c.getColumnIndexOrThrow("availability_end"))
                 )
             }
         }
@@ -545,9 +584,6 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
         writableDatabase.update(TABLE_RESERVATIONS, values, "ticket_code = ?", arrayOf(ticketCode))
     }
 
-    /**
-     * Marks the reservation as COMPLETED so it moves to History and does not repeat as active pass.
-     */
     fun finishReservation(ticketCode: String) {
         val db = writableDatabase
         val cv = ContentValues().apply {
@@ -556,9 +592,16 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
         db.update(TABLE_RESERVATIONS, cv, "ticket_code = ?", arrayOf(ticketCode))
     }
 
-    /**
-     * Returns the currently active ongoing reservation, or null if none.
-     */
+    fun finishReservationsForTable(venueId: String, areaName: String) {
+        val values = ContentValues().apply { put("status", "COMPLETED") }
+        writableDatabase.update(
+            TABLE_RESERVATIONS,
+            values,
+            "venue_id = ? AND area_name = ? AND status IN ('ACTIVE', 'CHECKED_IN')",
+            arrayOf(venueId, areaName)
+        )
+    }
+
     fun getAllTableSessions(): List<TableSession> {
         val sessions = mutableListOf<TableSession>()
         val db = readableDatabase
@@ -593,7 +636,9 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
                             name = parts[0],
                             initials = parts[1],
                             isHost = parts[2].toBoolean(),
-                            seatNumber = parts[3].toIntOrNull() ?: 1
+                            seatNumber = parts[3].toIntOrNull() ?: 1,
+                            paymentStatus = parts.getOrNull(4) ?: "PENDING",
+                            userId = parts.getOrNull(5)?.takeIf { it.isNotBlank() }
                         )
                     } else null
                 }
@@ -661,9 +706,6 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
         return null
     }
 
-    /**
-     * Returns finished/past reservation history.
-     */
     fun getReservationHistory(): List<ReservationTicket> {
         val list = mutableListOf<ReservationTicket>()
         val db = readableDatabase
@@ -777,64 +819,99 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
             put("is_sport", if (session.isSport) 1 else 0)
             put("court_price", session.courtPrice)
             put("player_limit", session.playerLimit)
+            put("pricing_mode", session.pricingMode)
+            put("availability_start", session.availabilityStart)
+            put("availability_end", session.availabilityEnd)
             put("tags", session.tags.joinToString("|||"))
-            put("members", session.members.joinToString(";;;") { "${it.name}:::${it.initials}:::${it.isHost}:::${it.seatNumber}" })
+            put("members", session.members.joinToString(";;;") { "${it.name}:::${it.initials}:::${it.isHost}:::${it.seatNumber}:::${it.paymentStatus}:::${it.userId.orEmpty()}" })
         }
         db.insertWithOnConflict(TABLE_SESSIONS, null, cv, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
     fun bookSeat(sessionId: String, seatNumber: Int, guestName: String, guestInitials: String, hostUserId: String? = null): TableSession? {
-        val db = writableDatabase
-        db.beginTransaction()
-        try {
-            val session = getTableSessionById(sessionId) ?: return null
-            val capacity = session.capacity()
-            if (session.circleType == "Booked" || session.closedAt != null || session.filledSeats >= capacity) return null
-            if (seatNumber !in 1..capacity || session.members.any { it.seatNumber == seatNumber }) return null
-            val updatedMembers = session.members.toMutableList()
-            val becomesHost = session.hostName.isBlank()
-            updatedMembers.add(
-                TableMember(
-                    name = guestName,
-                    initials = guestInitials,
-                    isHost = becomesHost,
-                    seatNumber = seatNumber
-                )
+        val session = getTableSessionById(sessionId) ?: return null
+        val capacity = if (session.isSport && session.playerLimit > 0) session.playerLimit else session.totalSeats
+        if (session.circleType == "Booked" || session.closedAt != null || session.filledSeats >= capacity) return null
+        val updatedMembers = session.members.toMutableList()
+        updatedMembers.removeAll { it.seatNumber == seatNumber }
+        val becomesHost = session.hostName.isBlank() && updatedMembers.isEmpty()
+        updatedMembers.add(
+            TableMember(
+                name = guestName,
+                initials = guestInitials,
+                isHost = becomesHost,
+                seatNumber = seatNumber,
+                userId = hostUserId
             )
-            val newFilledSeats = (session.filledSeats + 1).coerceAtMost(capacity)
-            val updatedSession = session.copy(
-                members = updatedMembers,
-                filledSeats = newFilledSeats,
-                circleType = if (session.circleType == "Available") "Active Circle" else session.circleType,
-                hostName = if (becomesHost) guestName else session.hostName,
-                hostInitials = if (becomesHost) guestInitials else session.hostInitials,
-                hostRole = if (becomesHost) "Table host" else session.hostRole,
-                hostUserId = if (becomesHost) hostUserId else session.hostUserId,
-                openedAt = if (becomesHost) java.time.Instant.now().toString() else session.openedAt
-            )
+        )
+        val newFilledSeats = updatedMembers.size.coerceAtMost(capacity)
+        val updatedSession = session.copy(
+            members = updatedMembers,
+            filledSeats = newFilledSeats,
+            circleType = if (session.circleType == "Available") "Active Circle" else session.circleType,
+            hostName = if (becomesHost) guestName else session.hostName,
+            hostInitials = if (becomesHost) guestInitials else session.hostInitials,
+            hostRole = if (becomesHost) "Table host" else session.hostRole,
+            hostUserId = if (becomesHost) hostUserId else session.hostUserId,
+            openedAt = if (becomesHost) java.time.Instant.now().toString() else session.openedAt
+        )
 
-            val cv = ContentValues().apply {
-                put("filled_seats", newFilledSeats)
-                put("circle_type", updatedSession.circleType)
-                put("host_name", updatedSession.hostName)
-                put("host_initials", updatedSession.hostInitials)
-                put("host_role", updatedSession.hostRole)
-                put("host_user_id", updatedSession.hostUserId)
-                put("opened_at", updatedSession.openedAt)
-                put("members", updatedMembers.joinToString(";;;") { "${it.name}:::${it.initials}:::${it.isHost}:::${it.seatNumber}" })
-            }
-            db.update(TABLE_SESSIONS, cv, "id = ?", arrayOf(sessionId))
-            db.setTransactionSuccessful()
-            return updatedSession
-        } finally {
-            db.endTransaction()
+        val db = writableDatabase
+        val cv = ContentValues().apply {
+            put("filled_seats", newFilledSeats)
+            put("circle_type", updatedSession.circleType)
+            put("host_name", updatedSession.hostName)
+            put("host_initials", updatedSession.hostInitials)
+            put("host_role", updatedSession.hostRole)
+            put("host_user_id", updatedSession.hostUserId)
+            put("opened_at", updatedSession.openedAt)
+            put("members", updatedMembers.joinToString(";;;") { "${it.name}:::${it.initials}:::${it.isHost}:::${it.seatNumber}:::${it.paymentStatus}:::${it.userId.orEmpty()}" })
         }
+        db.update(TABLE_SESSIONS, cv, "id = ?", arrayOf(sessionId))
+        return updatedSession
+    }
+
+    fun removeSeatReservation(sessionId: String, seatNumber: Int): TableSession? {
+        val session = getTableSessionById(sessionId) ?: return null
+        val updatedMembers = session.members.filterNot { it.seatNumber == seatNumber }
+        if (updatedMembers.size == session.members.size) return session
+        val updated = session.copy(
+            members = updatedMembers,
+            filledSeats = updatedMembers.size,
+            circleType = if (updatedMembers.isEmpty()) "Available" else session.circleType,
+            hostUserId = if (updatedMembers.isEmpty()) null else session.hostUserId,
+            hostName = if (updatedMembers.isEmpty()) "" else session.hostName,
+            hostInitials = if (updatedMembers.isEmpty()) "" else session.hostInitials,
+            hostRole = if (updatedMembers.isEmpty()) "Waiting for first booker" else session.hostRole
+        )
+        val values = ContentValues().apply {
+            put("filled_seats", updated.filledSeats)
+            put("circle_type", updated.circleType)
+            put("host_user_id", updated.hostUserId)
+            put("host_name", updated.hostName)
+            put("host_initials", updated.hostInitials)
+            put("host_role", updated.hostRole)
+            put("members", updatedMembers.joinToString(";;;") { "${it.name}:::${it.initials}:::${it.isHost}:::${it.seatNumber}:::${it.paymentStatus}:::${it.userId.orEmpty()}" })
+        }
+        writableDatabase.update(TABLE_SESSIONS, values, "id = ?", arrayOf(sessionId))
+        return updated
+    }
+
+    fun markMemberPaid(sessionId: String, seatNumber: Int): TableSession? {
+        val session = getTableSessionById(sessionId) ?: return null
+        val updatedMembers = session.members.map {
+            if (it.seatNumber == seatNumber) it.copy(paymentStatus = "PAID") else it
+        }
+        val cv = ContentValues().apply {
+            put("members", updatedMembers.joinToString(";;;") { "${it.name}:::${it.initials}:::${it.isHost}:::${it.seatNumber}:::${it.paymentStatus}:::${it.userId.orEmpty()}" })
+        }
+        writableDatabase.update(TABLE_SESSIONS, cv, "id = ?", arrayOf(sessionId))
+        return getTableSessionById(sessionId)
     }
 
     fun getPendingReservations(): List<ReservationTicket> {
         val list = mutableListOf<ReservationTicket>()
         val db = readableDatabase
-        // Stop retrying permanently failing uploads after the shared pending-operation limit.
         val cursor = db.rawQuery("SELECT * FROM $TABLE_RESERVATIONS WHERE sync_status = 'PENDING' AND sync_attempts < 5", null)
         cursor.use { c ->
             while (c.moveToNext()) {
@@ -842,6 +919,35 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
             }
         }
         return list
+    }
+
+    fun getPendingReservationCount(): Int = readableDatabase.rawQuery(
+        "SELECT COUNT(*) FROM $TABLE_RESERVATIONS WHERE sync_status = 'PENDING'", null
+    ).use { cursor ->
+        if (cursor.moveToFirst()) cursor.getInt(0) else 0
+    }
+
+    fun getPendingReservationFailureCount(minAttempts: Int): Int = readableDatabase.rawQuery(
+        "SELECT COUNT(*) FROM $TABLE_RESERVATIONS WHERE sync_status = 'PENDING' AND sync_attempts >= ?",
+        arrayOf(minAttempts.toString())
+    ).use { cursor ->
+        if (cursor.moveToFirst()) cursor.getInt(0) else 0
+    }
+
+    fun savePendingReview(venueId: String, reservationId: String, rating: Int, body: String, tags: List<String>) {
+        val values = ContentValues().apply {
+            put("reservation_id", reservationId)
+            put("venue_id", venueId)
+            put("rating", rating.coerceIn(1, 5))
+            put("body", body)
+            put("tags", tags.joinToString("|||"))
+            put("created_at", System.currentTimeMillis())
+        }
+        writableDatabase.insertWithOnConflict(TABLE_PENDING_REVIEWS, null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun removePendingReview(reservationId: String) {
+        writableDatabase.delete(TABLE_PENDING_REVIEWS, "reservation_id = ?", arrayOf(reservationId))
     }
 
     fun markReservationSynced(ticketCode: String) {

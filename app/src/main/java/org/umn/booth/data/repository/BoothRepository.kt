@@ -17,14 +17,13 @@ import org.umn.booth.data.model.withoutPlaceholderFields
 import org.umn.booth.data.model.capacity
 import org.umn.booth.data.model.memberAtSeat
 import org.umn.booth.data.model.CommunityCircle
+import org.umn.booth.data.model.TableInvitation
 import org.umn.booth.data.model.MenuItem
 import org.umn.booth.data.network.SupabaseClient
 import org.umn.booth.R
 import org.json.JSONObject
 
-const val MAX_PENDING_OPERATION_ATTEMPTS = 5
-
-internal fun shouldDropPendingOperation(attempts: Int): Boolean = attempts >= MAX_PENDING_OPERATION_ATTEMPTS
+const val SYNC_RETRY_WARNING_ATTEMPTS = 5
 
 class BoothRepository(context: Context) {
     private val dbHelper = BoothDatabaseHelper(context.applicationContext)
@@ -39,6 +38,47 @@ class BoothRepository(context: Context) {
     }
 
     fun isBackendConfigured(): Boolean = SupabaseClient.isConfigured()
+
+    fun isAuthenticated(): Boolean = SupabaseClient.isAuthenticated()
+
+    fun currentUserId(): String? = SupabaseClient.currentUserId()
+
+    suspend fun getCurrentProfile(): Pair<String, String>? = withContext(Dispatchers.IO) {
+        SupabaseClient.getCurrentProfile()
+    }
+
+    suspend fun getCurrentProfileAvatarUrl(): String? = withContext(Dispatchers.IO) {
+        SupabaseClient.getCurrentProfileAvatarUrl()
+    }
+
+    suspend fun downloadImageBitmap(url: String): android.graphics.Bitmap? = withContext(Dispatchers.IO) {
+        SupabaseClient.downloadImageBitmap(url)
+    }
+
+    suspend fun uploadProfileImage(email: String, bitmap: android.graphics.Bitmap): String? = withContext(Dispatchers.IO) {
+        SupabaseClient.uploadProfileImage(email, bitmap)
+    }
+
+    suspend fun saveProfileAvatar(url: String): Boolean = withContext(Dispatchers.IO) {
+        SupabaseClient.saveProfileAvatar(url)
+    }
+
+    suspend fun updateCurrentProfile(fullName: String, email: String): Boolean = withContext(Dispatchers.IO) {
+        SupabaseClient.updateCurrentProfile(fullName, email)
+    }
+
+    fun pendingSyncCount(): Int = dbHelper.getPendingOperationCount() + dbHelper.getPendingReservationCount()
+
+    fun syncFailureCount(): Int =
+        dbHelper.getPendingOperationFailureCount(SYNC_RETRY_WARNING_ATTEMPTS) +
+            dbHelper.getPendingReservationFailureCount(SYNC_RETRY_WARNING_ATTEMPTS)
+
+    fun syncStatusLabel(): String = when {
+        !isOnline() -> "Offline"
+        syncFailureCount() > 0 -> "Sync failed"
+        pendingSyncCount() > 0 -> "Pending sync (${pendingSyncCount()})"
+        else -> "Synced"
+    }
 
     fun clearPrivateCache() {
         dbHelper.clearPrivateUserData()
@@ -83,20 +123,37 @@ class BoothRepository(context: Context) {
         SupabaseClient.getFriendUserIds()
     }
 
-    suspend fun getFriendProfiles(): Map<String, Pair<String, String>> = withContext(Dispatchers.IO) {
+    suspend fun getFriendProfiles(): Map<String, org.umn.booth.data.model.FriendProfile> = withContext(Dispatchers.IO) {
         SupabaseClient.getFriendProfiles()
+    }
+
+    suspend fun createTableInvitation(
+        inviteeId: String,
+        tableSessionId: String,
+        venueId: String,
+        venueName: String,
+        tableLabel: String,
+        hostName: String,
+        hostInitials: String
+    ): Boolean = withContext(Dispatchers.IO) {
+        SupabaseClient.createTableInvitation(inviteeId, tableSessionId, venueId, venueName, tableLabel, hostName, hostInitials)
+    }
+
+    suspend fun getPendingTableInvitations(): List<TableInvitation> = withContext(Dispatchers.IO) {
+        SupabaseClient.getPendingTableInvitations()
+    }
+
+    suspend fun respondToTableInvitation(invitationId: String, accepted: Boolean): Boolean = withContext(Dispatchers.IO) {
+        SupabaseClient.respondToTableInvitation(invitationId, accepted)
     }
 
     suspend fun checkInReservation(ticketCode: String, venueId: String? = null): Boolean = withContext(Dispatchers.IO) {
         if (ticketCode.isBlank()) return@withContext false
         if (isOnline()) {
-            // Only update the offline cache after Supabase authorizes the merchant check-in.
             val accepted = SupabaseClient.checkInReservation(ticketCode, venueId)
             if (accepted) dbHelper.markReservationCheckedIn(ticketCode)
             accepted
         } else {
-            // Offline merchant check-in is allowed for the demo; it remains local until the
-            // next sync, but only for a reservation already cached for this venue.
             val cached = dbHelper.getReservationByCode(ticketCode)
             if (cached == null || cached.status != "ACTIVE" || (venueId != null && cached.venueId != venueId)) {
                 return@withContext false
@@ -134,6 +191,7 @@ class BoothRepository(context: Context) {
         pendingIds(setOf("MENU_DELETE"), "id")
 
     suspend fun getMenuItemsForVenue(venueId: String): List<MenuItem> = withContext(Dispatchers.IO) {
+        val cached = dbHelper.getMenuItemsForVenue(venueId)
         if (isOnline()) {
             syncPendingOperations()
             val remote = SupabaseClient.getMenuItems(venueId)
@@ -144,7 +202,7 @@ class BoothRepository(context: Context) {
                 return@withContext dbHelper.getMenuItemsForVenue(venueId)
             }
         }
-        dbHelper.getMenuItemsForVenue(venueId)
+        cached
     }
 
     suspend fun saveMenuItem(item: MenuItem): Boolean = withContext(Dispatchers.IO) {
@@ -174,8 +232,8 @@ class BoothRepository(context: Context) {
     suspend fun removeMenuItem(item: MenuItem): Boolean = withContext(Dispatchers.IO) {
         if (isOnline()) {
             val removed = SupabaseClient.deleteMenuItem(item.id)
-            if (removed) dbHelper.deleteMenuItem(item.id)
-            else queueMenuDelete(item)
+            dbHelper.deleteMenuItem(item.id)
+            if (!removed) queueMenuDelete(item)
             removed
         } else {
             dbHelper.deleteMenuItem(item.id)
@@ -191,6 +249,7 @@ class BoothRepository(context: Context) {
     }
 
     suspend fun getVenues(): List<Venue> = withContext(Dispatchers.IO) {
+        val cachedVenues = dbHelper.getAllVenues()
         if (isOnline()) {
             syncPendingOperations()
             syncPendingReservations()
@@ -242,7 +301,8 @@ class BoothRepository(context: Context) {
             }
         }
         val cachedSessions = dbHelper.getAllTableSessions()
-        dbHelper.getAllVenues().map { venue ->
+        val localVenues = dbHelper.getAllVenues().ifEmpty { cachedVenues }
+        localVenues.map { venue ->
             val visitors = cachedSessions
                 .filter { it.venueId == venue.id }
                 .flatMap { session -> listOf(session.hostInitials) + session.members.map { it.initials } }
@@ -287,6 +347,7 @@ class BoothRepository(context: Context) {
     }
 
     suspend fun getTableSessionsForVenue(venueId: String): List<TableSession> = withContext(Dispatchers.IO) {
+        val cachedSessions = dbHelper.getTableSessionsByVenue(venueId)
         if (isOnline()) {
             syncPendingOperations()
             val remote = SupabaseClient.getTableSessions()
@@ -299,7 +360,7 @@ class BoothRepository(context: Context) {
                 )
             }
         }
-        dbHelper.getTableSessionsByVenue(venueId)
+        dbHelper.getTableSessionsByVenue(venueId).ifEmpty { cachedSessions }
     }
 
     suspend fun getTableSessionById(sessionId: String): TableSession? = withContext(Dispatchers.IO) {
@@ -324,6 +385,7 @@ class BoothRepository(context: Context) {
     }
 
     suspend fun getAllReservations(): List<ReservationTicket> = withContext(Dispatchers.IO) {
+        val cachedReservations = dbHelper.getAllReservations()
         if (isOnline()) syncPendingOperations()
         val protectedTickets = pendingReservationTicketCodes()
         SupabaseClient.getReservations()?.forEach {
@@ -331,10 +393,11 @@ class BoothRepository(context: Context) {
                 dbHelper.insertOrUpdateReservation(it, syncStatus = "SYNCED")
             }
         }
-        dbHelper.getAllReservations()
+        dbHelper.getAllReservations().ifEmpty { cachedReservations }
     }
 
     suspend fun getReservationsForVenue(venueId: String): List<ReservationTicket> = withContext(Dispatchers.IO) {
+        val cachedReservations = dbHelper.getReservationsForVenueId(venueId)
         if (isOnline()) syncPendingOperations()
         val protectedTickets = pendingReservationTicketCodes()
         SupabaseClient.getReservations()?.forEach {
@@ -342,7 +405,7 @@ class BoothRepository(context: Context) {
                 dbHelper.insertOrUpdateReservation(it, syncStatus = "SYNCED")
             }
         }
-        dbHelper.getReservationsForVenueId(venueId)
+        dbHelper.getReservationsForVenueId(venueId).ifEmpty { cachedReservations }
     }
 
     suspend fun getReservationByCode(ticketCode: String): ReservationTicket? = withContext(Dispatchers.IO) {
@@ -374,6 +437,18 @@ class BoothRepository(context: Context) {
         }
     }
 
+    suspend fun finishReservationsForTable(venueId: String, areaName: String) = withContext(Dispatchers.IO) {
+        dbHelper.finishReservationsForTable(venueId, areaName)
+        val synced = isOnline() && SupabaseClient.finishReservationsForTable(venueId, areaName)
+        if (!synced) {
+            dbHelper.enqueueOperation(
+                "reservations-finish-$venueId-${areaName.hashCode()}",
+                "RESERVATIONS_FINISH_TABLE",
+                JSONObject().put("venue_id", venueId).put("area_name", areaName).toString()
+            )
+        }
+    }
+
     suspend fun updateTableStatus(sessionId: String, status: String, circleTitle: String?) = withContext(Dispatchers.IO) {
         dbHelper.updateTableStatus(sessionId, status, circleTitle)
         if (isOnline()) {
@@ -401,6 +476,16 @@ class BoothRepository(context: Context) {
         }
     }
 
+    suspend fun resetHostedTableForReservation(ticket: ReservationTicket) = withContext(Dispatchers.IO) {
+        val currentUser = SupabaseClient.currentUserId() ?: return@withContext
+        val hostedSession = dbHelper.getAllTableSessions().firstOrNull { session ->
+            session.hostUserId == currentUser &&
+                (ticket.venueId.isNullOrBlank() || session.venueId == ticket.venueId) &&
+                "${session.tableNumber} • ${session.locationArea}" == ticket.areaName
+        }
+        hostedSession?.let { updateTableStatus(it.id, "Available", "Table") }
+    }
+
     suspend fun updateTableTags(sessionId: String, tags: List<String>) = withContext(Dispatchers.IO) {
         dbHelper.updateTableTags(sessionId, tags)
         if (isOnline() && !SupabaseClient.updateTableTags(sessionId, tags)) {
@@ -425,6 +510,21 @@ class BoothRepository(context: Context) {
                 put("id", sessionId); put("player_limit", playerLimit); put("court_price", courtPrice)
             }.toString())
         }
+    }
+
+    suspend fun markSportsSeatPaid(sessionId: String, seatNumber: Int): Boolean = withContext(Dispatchers.IO) {
+        val session = dbHelper.markMemberPaid(sessionId, seatNumber) ?: return@withContext false
+        if (!isOnline()) {
+            dbHelper.enqueueOperation("sports-payment-$sessionId-$seatNumber", "SPORT_PAYMENT", JSONObject().apply {
+                put("session_id", sessionId); put("seat_number", seatNumber)
+            }.toString())
+            return@withContext true
+        }
+        val synced = SupabaseClient.markTableMemberPaid(sessionId, seatNumber)
+        if (!synced) dbHelper.enqueueOperation("sports-payment-$sessionId-$seatNumber", "SPORT_PAYMENT", JSONObject().apply {
+            put("session_id", sessionId); put("seat_number", seatNumber)
+        }.toString())
+        synced
     }
 
     suspend fun addTableSession(session: TableSession): Boolean = withContext(Dispatchers.IO) {
@@ -478,6 +578,7 @@ class BoothRepository(context: Context) {
     }
 
     suspend fun submitReview(venueId: String, reservationId: String, rating: Int, body: String, tags: List<String>): Boolean = withContext(Dispatchers.IO) {
+        dbHelper.savePendingReview(venueId, reservationId, rating, body, tags)
         val payload = JSONObject().apply {
             put("venue_id", venueId)
             put("reservation_id", reservationId)
@@ -488,8 +589,10 @@ class BoothRepository(context: Context) {
         val synced = isOnline() && SupabaseClient.createReview(venueId, reservationId, rating, body, tags)
         if (!synced) {
             dbHelper.enqueueOperation("review-$reservationId", "REVIEW_CREATE", payload.toString())
+        } else {
+            dbHelper.removePendingReview(reservationId)
         }
-        synced
+        true
     }
 
     suspend fun markReservationPaid(ticketCode: String, amount: Int, itemsSummary: String): Boolean = withContext(Dispatchers.IO) {
@@ -575,6 +678,9 @@ class BoothRepository(context: Context) {
             put("is_sport", session.isSport)
             put("court_price", session.courtPrice)
             put("player_limit", session.playerLimit)
+            put("pricing_mode", session.pricingMode)
+            put("availability_start", session.availabilityStart)
+            put("availability_end", session.availabilityEnd)
             put("tags", session.tags.joinToString("|||"))
             session.hostUserId?.let { put("host_user_id", it) }
             session.openedAt?.let { put("opened_at", it) }
@@ -637,11 +743,15 @@ class BoothRepository(context: Context) {
                         openedAt = payload.optString("opened_at").takeIf { it.isNotBlank() },
                         isSport = payload.optBoolean("is_sport", false),
                         courtPrice = payload.optInt("court_price", 0),
-                        playerLimit = payload.optInt("player_limit", 0)
+                        playerLimit = payload.optInt("player_limit", 0),
+                        pricingMode = payload.optString("pricing_mode", "PER_HOUR"),
+                        availabilityStart = payload.optString("availability_start", ""),
+                        availabilityEnd = payload.optString("availability_end", "")
                     )
                 )
                 "RESERVATION_CHECKIN" -> SupabaseClient.checkInReservation(payload.getString("ticket_code"))
                 "RESERVATION_FINISH" -> SupabaseClient.finishReservation(payload.getString("ticket_code"))
+                "RESERVATIONS_FINISH_TABLE" -> SupabaseClient.finishReservationsForTable(payload.getString("venue_id"), payload.getString("area_name"))
                 "RESERVATION_PAID" -> SupabaseClient.markReservationPaid(
                     payload.getString("ticket_code"),
                     payload.optInt("amount"),
@@ -662,6 +772,9 @@ class BoothRepository(context: Context) {
                 "TABLE_SPORT" -> SupabaseClient.updateSportsSettings(
                     payload.getString("id"), payload.optInt("player_limit", 1), payload.optInt("court_price", 0)
                 )
+                "SPORT_PAYMENT" -> SupabaseClient.markTableMemberPaid(
+                    payload.getString("session_id"), payload.optInt("seat_number", 0)
+                )
                 "REVIEW_CREATE" -> SupabaseClient.createReview(
                     payload.getString("venue_id"),
                     payload.getString("reservation_id"),
@@ -675,12 +788,32 @@ class BoothRepository(context: Context) {
                 if (operation.type == "RESERVATION_CHECKIN") {
                     dbHelper.markReservationCheckedIn(payload.getString("ticket_code"))
                 }
+                if (operation.type == "REVIEW_CREATE") {
+                    dbHelper.removePendingReview(payload.getString("reservation_id"))
+                }
                 dbHelper.removeOperation(operation.id)
             } else {
                 val attempts = dbHelper.recordOperationFailure(operation.id)
-                if (shouldDropPendingOperation(attempts)) {
-                    Log.w("BoothRepository", "Dropping pending ${operation.type} (${operation.id}) after $attempts failed attempts")
-                    dbHelper.removeOperation(operation.id)
+                if (operation.type == "TABLE_BOOK_SEAT" && attempts >= 1) {
+                    val remoteSessions = SupabaseClient.getTableSessions()
+                    val remoteSession = remoteSessions?.firstOrNull { it.id == payload.optString("session_id") }
+                    val seatNumber = payload.optInt("seat_number", -1)
+                    val conflict = remoteSession?.let { remote ->
+                        remote.closedAt != null ||
+                            remote.circleType == "Booked" ||
+                            remote.filledSeats >= remote.capacity() ||
+                            remote.memberAtSeat(seatNumber) != null ||
+                            seatNumber !in 1..remote.capacity()
+                    } == true
+                    if (conflict) {
+                        dbHelper.removeSeatReservation(payload.optString("session_id"), seatNumber)
+                        dbHelper.removeOperation(operation.id)
+                        Log.w("BoothRepository", "Removed stale offline seat booking ${operation.id}")
+                        continue
+                    }
+                }
+                if (attempts >= SYNC_RETRY_WARNING_ATTEMPTS) {
+                    Log.w("BoothRepository", "Keeping pending ${operation.type} (${operation.id}) after $attempts failed attempts")
                 }
             }
         }

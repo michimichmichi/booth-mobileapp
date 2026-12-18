@@ -24,8 +24,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.CloudDone
-import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -94,12 +92,10 @@ fun ReservationPassScreen(
     var isBreakdownExpanded by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(true) }
     var isFinishing by remember { mutableStateOf(false) }
-    var pendingSync by remember { mutableStateOf(false) }
 
     suspend fun refreshTickets() {
         activeTicket = repository.getActiveReservation()
         historyTickets = repository.getReservationHistory()
-        pendingSync = activeTicket?.let { repository.hasPendingReservationSync(it.ticketCode) } ?: false
     }
 
     LaunchedEffect(Unit) {
@@ -137,6 +133,7 @@ fun ReservationPassScreen(
                                     scope.launch {
                                         try {
                                             repository.finishReservation(current.ticketCode)
+                                            repository.resetHostedTableForReservation(current)
                                             refreshTickets()
                                             onFinishSession()
                                         } finally {
@@ -218,40 +215,11 @@ fun ReservationPassScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
 
-            // SCENARIO 1: ACTIVE PASS AVAILABLE
             if (isLoading) {
                 CircularProgressIndicator(modifier = Modifier.padding(top = 48.dp))
                 Text("Loading your reservation…", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp))
             } else if (activeTicket != null) {
                 val ticket = activeTicket!!
-
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (pendingSync) MaterialTheme.colorScheme.primaryContainer else BoothSuccess.copy(alpha = 0.12f),
-                    border = BorderStroke(1.dp, (if (pendingSync) MaterialTheme.colorScheme.primary else BoothSuccess).copy(alpha = 0.3f))
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = if (pendingSync) Icons.Default.CloudOff else Icons.Default.CloudDone,
-                            contentDescription = null,
-                            tint = if (pendingSync) MaterialTheme.colorScheme.primary else BoothSuccess,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = if (pendingSync) "Saved on this device — waiting to sync with Supabase" else "Active pass synced with SQLite & Supabase",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = if (pendingSync) MaterialTheme.colorScheme.primary else BoothSuccess
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
 
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -346,7 +314,6 @@ fun ReservationPassScreen(
 
                         Spacer(modifier = Modifier.height(20.dp))
 
-                        // QR Code Viewfinder Box
                         Box(
                             modifier = Modifier
                                 .size(210.dp)
@@ -394,7 +361,6 @@ fun ReservationPassScreen(
 
                         androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
-                        // Pre-Order Receipt Accordion
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -449,7 +415,6 @@ fun ReservationPassScreen(
                     }
                 }
             } else {
-                // SCENARIO 2: NO ACTIVE PASS (Show friendly empty state)
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(20.dp),
@@ -496,6 +461,17 @@ fun ReservationPassScreen(
 
                         Spacer(modifier = Modifier.height(18.dp))
 
+                        if (historyTickets.isNotEmpty()) {
+                            Button(
+                                onClick = onFinishSession,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                            ) {
+                                Text("Leave a review", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+                        }
+
                         Button(
                             onClick = onExploreClick,
                             shape = RoundedCornerShape(12.dp),
@@ -509,7 +485,6 @@ fun ReservationPassScreen(
                 }
             }
 
-            // PAST RESERVATION HISTORY SECTION
             if (historyTickets.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(24.dp))
 

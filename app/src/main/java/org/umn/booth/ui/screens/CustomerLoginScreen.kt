@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -37,12 +38,13 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
-import org.umn.booth.data.network.SupabaseClient
+import org.umn.booth.data.network.MerchantAccountInfo
+import org.umn.booth.data.repository.AuthRepository
 
 @Composable
 fun CustomerLoginScreen(
     onNavigateBack: () -> Unit,
-    onLoginSuccess: () -> Unit,
+    onLoginSuccess: (MerchantAccountInfo?) -> Unit,
     onCreateAccount: () -> Unit
 ) {
     var email by rememberSaveable { mutableStateOf("") }
@@ -50,6 +52,7 @@ fun CustomerLoginScreen(
     var message by remember { mutableStateOf<String?>(null) }
     var submitting by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val authRepository = remember { AuthRepository() }
 
     Scaffold(
         topBar = {
@@ -69,6 +72,7 @@ fun CustomerLoginScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .imePadding()
+                .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 24.dp),
             verticalArrangement = Arrangement.Top
@@ -105,13 +109,13 @@ fun CustomerLoginScreen(
                     submitting = true
                     message = null
                     scope.launch {
-                        val ok = runCatching { SupabaseClient.signIn(email.trim(), password) }.getOrDefault(false)
+                        val ok = runCatching { authRepository.signIn(email.trim(), password) }.getOrDefault(false)
                         if (ok) {
-                            onLoginSuccess()
+                            onLoginSuccess(authRepository.getMerchantAccount())
                         } else {
                             submitting = false
-                            message = SupabaseClient.lastAuthError?.takeIf { it.isNotBlank() }
-                                ?: "Sign in failed. Check your email and password."
+                            message = authRepository.lastAuthError?.takeIf { it.isNotBlank() }
+                                ?: "Incorrect email or password."
                         }
                     }
                 },

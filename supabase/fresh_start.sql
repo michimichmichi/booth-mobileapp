@@ -1,6 +1,5 @@
--- DESTRUCTIVE: clears all BOOTH application data while keeping the schema.
--- Run this in the correct Supabase project before testing from an empty state.
--- Auth users and Storage files must be removed from their Supabase dashboard sections.
+-- Destructive: clears BOOTH data but keeps the schema.
+-- Run only in the test project.
 
 begin;
 

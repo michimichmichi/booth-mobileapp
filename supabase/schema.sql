@@ -1,5 +1,4 @@
--- Run this in Supabase SQL Editor.
--- The Android app uses the public anon key, so these tables must have RLS policies.
+-- Run in Supabase.
 
 insert into storage.buckets (id, name, public)
 values ('profile-images', 'profile-images', true)
@@ -268,6 +267,7 @@ create table if not exists public.community_members (
 create table if not exists public.merchant_accounts (
   user_id uuid primary key references auth.users(id) on delete cascade,
   venue_id text not null references public.venues(id) on delete cascade,
+  business_type text not null default 'RESTAURANT' check (business_type in ('RESTAURANT', 'SPORTS')),
   role text not null default 'manager',
   created_at timestamptz not null default now()
 );
@@ -318,16 +318,25 @@ declare
   invite_code text := 'BTH-' || upper(substr(md5(new.id || clock_timestamp()::text), 1, 8));
 begin
   if tg_op = 'UPDATE' and new.host_user_id is null and old.host_user_id is not null then
-    delete from public.communities where table_session_id = new.id;
+    update public.communities
+    set invite_code = '', circle_type = 'Ended', next_session = 'Ended',
+        host_name = old.host_name, host_initials = old.host_initials
+    where table_session_id = new.id;
     return new;
   end if;
   if new.host_user_id is not null then
     if tg_op = 'INSERT' or old.host_user_id is null then
+    delete from public.community_members cm
+    using public.communities c
+    where cm.community_id = c.id and c.table_session_id = new.id;
     insert into public.communities (id, invite_code, name, venue_id, venue_name, host_name, host_initials, circle_type, member_count, next_session, table_session_id)
     select community_id, invite_code, coalesce(nullif(new.title, ''), 'Open table at ' || v.name), v.id, v.name,
            new.host_name, new.host_initials, coalesce(nullif(new.circle_type, ''), 'Community Circle'), 1, '', new.id
     from public.venues v where v.id = new.venue_id
-    on conflict (id) do nothing;
+    on conflict (id) do update set invite_code = excluded.invite_code, name = excluded.name,
+      venue_id = excluded.venue_id, venue_name = excluded.venue_name,
+      host_name = excluded.host_name, host_initials = excluded.host_initials,
+      circle_type = excluded.circle_type, member_count = 1, next_session = excluded.next_session;
     insert into public.community_members (community_id, user_id)
     values (community_id, new.host_user_id)
     on conflict do nothing;
@@ -369,7 +378,7 @@ begin
 end;
 $$;
 
-create or replace function public.create_merchant_venue(venue_name text)
+create or replace function public.create_merchant_venue(venue_name text, venue_business_type text default 'RESTAURANT')
 returns text
 language plpgsql
 security definer
@@ -383,8 +392,8 @@ begin
   insert into public.venues (id, name, category, address, operating_hours, price_range, amenities, is_verified_partner)
   values (new_id, trim(venue_name), '', '', '', '', '[]'::jsonb, false)
   on conflict (id) do nothing;
-  insert into public.merchant_accounts (user_id, venue_id, role)
-  values (auth.uid(), new_id, 'manager')
+  insert into public.merchant_accounts (user_id, venue_id, business_type, role)
+  values (auth.uid(), new_id, case when venue_business_type = 'SPORTS' then 'SPORTS' else 'RESTAURANT' end, 'manager')
   on conflict (user_id) do update set venue_id = excluded.venue_id;
   return new_id;
 end;
@@ -588,8 +597,22 @@ grant select, insert on public.friendships to authenticated;
 grant select on public.merchant_accounts to authenticated;
 grant select, insert, delete on public.community_members to authenticated;
 grant execute on function public.claim_next_merchant_venue() to authenticated;
-grant execute on function public.create_merchant_venue(text) to authenticated;
+grant execute on function public.create_merchant_venue(text, text) to authenticated;
 grant execute on function public.book_table_session(text, integer, text, text) to authenticated;
 
--- Add real venue records through the dashboard or your own admin tool.
--- Do not put a service-role key in the Android app.
+create or replace function public.get_my_merchant_account()
+returns table(venue_id text, business_type text)
+language sql
+security definer
+set search_path = public
+as $$
+  select m.venue_id, m.business_type
+  from public.merchant_accounts m
+  where m.user_id = auth.uid()
+  limit 1;
+$$;
+
+revoke all on function public.get_my_merchant_account() from public;
+grant execute on function public.get_my_merchant_account() to authenticated;
+
+-- Add real venues through the dashboard.

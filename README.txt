@@ -129,8 +129,10 @@ D. SPECIFIC TASK AND CONTRIBUTION OF EACH INDIVIDUAL MEMBER
      calculation and upfront split-bill commitment.
    - ReservationPassScreen: Confirmed digital reservation ticket with offline QR
      pass check-in.
-   - Data Architecture: Supabase is the source of truth and SQLite provides
-     the offline cache for venues, tables, and reservations.
+   - Data Architecture: SQLite is the local source of truth used by the UI.
+     Supabase is the remote synchronization backend. Offline changes are
+     stored locally, placed in a pending queue, and replayed automatically
+     when connectivity returns.
 
 
 PREREQUISITES
@@ -168,3 +170,16 @@ SQLite is used as the offline cache and write queue. A fresh install starts
 empty, reads current data from Supabase when online, and replays queued venue,
 menu, table, review, reservation, and check-in changes after connectivity
 returns. Existing local data is migrated rather than dropped during app updates.
+
+OFFLINE AND CONFLICT STRATEGY
+------------------------------------------------------------------------------
+
+The UI reads venue, table, menu, and reservation data from SQLite. Supabase
+refreshes the local database when available; a failed refresh never replaces
+usable local data with an empty response. Offline writes update SQLite first
+and are stored in the pending_operations queue. WorkManager retries them when
+the network is connected. Booking conflicts are resolved by the server-side
+transaction: the first valid seat booking wins, duplicate users are rejected,
+and the app keeps the local pending operation until a later retry. Active
+reservations are protected by the one_active_reservation_per_user constraint.
+The app exposes Offline, Pending sync, and Synced states in the interface.

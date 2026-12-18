@@ -17,10 +17,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.umn.booth.data.model.ReservationTicket
 import org.umn.booth.data.model.isValidEmail
+import org.umn.booth.data.model.MerchantBusinessType
 import org.umn.booth.data.model.TableMember
 import org.umn.booth.data.model.TableSession
 import org.umn.booth.data.model.MenuItem
 import org.umn.booth.data.model.CommunityCircle
+import org.umn.booth.data.model.TableInvitation
+import org.umn.booth.data.model.FriendProfile
 import org.umn.booth.R
 import org.umn.booth.BuildConfig
 import android.graphics.Bitmap
@@ -50,6 +53,11 @@ data class SupabaseVenueDto(
     val longitude: Double = 0.0
 )
 
+data class MerchantAccountInfo(
+    val venueId: String,
+    val businessType: MerchantBusinessType
+)
+
 object SupabaseClient {
     private val supabaseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
     private val supabaseAnonKey = BuildConfig.SUPABASE_ANON_KEY
@@ -66,6 +74,8 @@ object SupabaseClient {
     private var authPrefs: SharedPreferences? = null
     private val refreshMutex = Mutex()
     var lastAuthError: String? = null
+        private set
+    var lastTableInvitationError: String? = null
         private set
 
     fun initialize(context: Context) {
@@ -90,6 +100,25 @@ object SupabaseClient {
                 Pair(row.optString("full_name"), row.optString("email"))
             }
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { null }
+    }
+
+    suspend fun saveFcmToken(token: String): Boolean {
+        val userId = currentUserId() ?: return false
+        if (!isConfigured() || token.isBlank()) return false
+        return try {
+            val response = httpClient.post("$supabaseUrl/rest/v1/user_device_tokens?on_conflict=token") {
+                header("apikey", supabaseAnonKey)
+                header("Authorization", "Bearer ${bearerToken()}")
+                header("Prefer", "resolution=merge-duplicates,return=minimal")
+                contentType(ContentType.Application.Json)
+                setBody(JSONObject().apply {
+                    put("user_id", userId)
+                    put("token", token)
+                    put("platform", "android")
+                }.toString())
+            }
+            response.status.value in 200..299
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { false }
     }
 
     suspend fun updateCurrentProfile(fullName: String, email: String): Boolean {
@@ -118,7 +147,6 @@ object SupabaseClient {
                     setBody(JSONObject().put("email", trimmedEmail).toString())
                 }
                 if (authResponse.status.value !in 200..299) {
-                    // Best-effort rollback so profile and auth email do not diverge.
                     if (originalEmail != null) {
                         httpClient.patch("$supabaseUrl/rest/v1/profiles?id=eq.$userId") {
                             header("apikey", supabaseAnonKey)
@@ -232,12 +260,16 @@ object SupabaseClient {
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { null }
     }
 
-    suspend fun createMerchantVenue(name: String): String? {
+    suspend fun createMerchantVenue(name: String, businessType: String = MerchantBusinessType.RESTAURANT.storageValue): String? {
         if (!isConfigured() || !isAuthenticated() || name.isBlank()) return null
         return try {
             val response = httpClient.post("$supabaseUrl/rest/v1/rpc/create_merchant_venue") {
                 header("apikey", supabaseAnonKey); header("Authorization", "Bearer ${bearerToken()}")
-                contentType(ContentType.Application.Json); setBody(JSONObject().put("venue_name", name.trim()).toString())
+                contentType(ContentType.Application.Json)
+                setBody(JSONObject().apply {
+                    put("venue_name", name.trim())
+                    put("venue_business_type", businessType)
+                }.toString())
             }
             if (response.status.value !in 200..299) null else response.bodyAsText().trim().trim('"').takeIf { it.isNotBlank() && it != "null" }
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { null }
@@ -256,15 +288,47 @@ object SupabaseClient {
     }
 
     suspend fun getLinkedMerchantVenue(): String? {
+        return getLinkedMerchantAccount()?.venueId
+    }
+
+    suspend fun getLinkedMerchantAccount(): MerchantAccountInfo? {
         val userId = authPrefs?.getString("user_id", null) ?: return null
         if (!isConfigured()) return null
         return try {
-            val response = httpClient.get("$supabaseUrl/rest/v1/merchant_accounts?user_id=eq.$userId&select=venue_id&limit=1") {
+            val rpcResponse = httpClient.post("$supabaseUrl/rest/v1/rpc/get_my_merchant_account") {
+                header("apikey", supabaseAnonKey)
+                header("Authorization", "Bearer ${bearerToken()}")
+                contentType(ContentType.Application.Json)
+                setBody("{}")
+            }
+            if (rpcResponse.status.value in 200..299) {
+                val rpcRows = JSONArray(rpcResponse.bodyAsText())
+                if (rpcRows.length() > 0) {
+                    val row = rpcRows.getJSONObject(0)
+                    val rpcVenueId = row.optString("venue_id")
+                    if (rpcVenueId.isNotBlank()) {
+                        val rpcType = row.optString("business_type", MerchantBusinessType.RESTAURANT.storageValue)
+                        return MerchantAccountInfo(
+                            venueId = rpcVenueId,
+                            businessType = MerchantBusinessType.entries.firstOrNull { it.storageValue == rpcType }
+                                ?: MerchantBusinessType.RESTAURANT
+                        )
+                    }
+                }
+            }
+            val response = httpClient.get("$supabaseUrl/rest/v1/merchant_accounts?user_id=eq.$userId&select=venue_id,business_type&limit=1") {
                 header("apikey", supabaseAnonKey); header("Authorization", "Bearer ${bearerToken()}")
             }
             if (response.status.value !in 200..299) return null
             val rows = JSONArray(response.bodyAsText())
-            if (rows.length() == 0) null else nullableString(rows.getJSONObject(0), "venue_id")
+            if (rows.length() == 0) return null
+            val row = rows.getJSONObject(0)
+            val rawType = row.optString("business_type", MerchantBusinessType.RESTAURANT.storageValue)
+            MerchantAccountInfo(
+                venueId = row.optString("venue_id"),
+                businessType = MerchantBusinessType.entries.firstOrNull { it.storageValue == rawType }
+                    ?: MerchantBusinessType.RESTAURANT
+            )
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { null }
     }
 
@@ -433,9 +497,6 @@ object SupabaseClient {
         if (!isConfigured() || !isAuthenticated() || bucket !in setOf("venue-images", "menu-images") || storageKey.isBlank()) return null
         return try {
             val bytes = ByteArrayOutputStream().use { output -> bitmap.compress(Bitmap.CompressFormat.JPEG, 88, output); output.toByteArray() }
-            // Keep the venue id as the first storage folder: the bucket RLS policies use
-            // that folder to verify merchant ownership. Sanitize each segment independently
-            // so a slash cannot turn a valid merchant path into an unrelated flat filename.
             val path = storageKey.split('/')
                 .filter { it.isNotBlank() && it != "." && it != ".." }
                 .joinToString("/") { it.replace(Regex("[^A-Za-z0-9._-]"), "_") }
@@ -517,7 +578,10 @@ object SupabaseClient {
                             closedAt = nullableString(row, "closed_at"),
                             isSport = row.optBoolean("is_sport", false),
                             courtPrice = row.optInt("court_price", 0),
-                            playerLimit = row.optInt("player_limit", 0)
+                            playerLimit = row.optInt("player_limit", 0),
+                            pricingMode = row.optString("pricing_mode", "PER_HOUR"),
+                            availabilityStart = row.optString("availability_start", ""),
+                            availabilityEnd = row.optString("availability_end", "")
                         )
                     )
                 }
@@ -533,12 +597,12 @@ object SupabaseClient {
             name = value.optString("name"),
             initials = value.optString("initials"),
             isHost = value.optBoolean("is_host"),
-            seatNumber = value.optInt("seat_number")
+            seatNumber = value.optInt("seat_number"),
+            paymentStatus = value.optString("payment_status", "PENDING"),
+            userId = nullableString(value, "user_id")
         )
     }
 
-    /** JSONObject.optString turns JSON null into the literal string "null".
-     *  Keep nullable Supabase columns nullable so open tables are not treated as closed. */
     private fun nullableString(value: JSONObject, key: String): String? {
         val raw = value.opt(key) ?: return null
         if (raw == JSONObject.NULL) return null
@@ -729,12 +793,12 @@ object SupabaseClient {
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { emptyList() }
     }
 
-    suspend fun getFriendProfiles(): Map<String, Pair<String, String>> {
+    suspend fun getFriendProfiles(): Map<String, FriendProfile> {
         val ids = getFriendUserIds()
         if (ids.isEmpty() || !isConfigured()) return emptyMap()
         return try {
             val filter = ids.joinToString(",")
-            val response = httpClient.get("$supabaseUrl/rest/v1/profiles?id=in.($filter)&select=id,full_name,email") {
+            val response = httpClient.get("$supabaseUrl/rest/v1/profiles?id=in.($filter)&select=id,full_name,email,avatar_url") {
                 header("apikey", supabaseAnonKey); header("Authorization", "Bearer ${bearerToken()}")
             }
             if (response.status.value !in 200..299) return emptyMap()
@@ -743,10 +807,120 @@ object SupabaseClient {
                 for (index in 0 until rows.length()) {
                     val row = rows.getJSONObject(index)
                     val id = row.optString("id")
-                    if (id.isNotBlank()) put(id, Pair(row.optString("full_name"), row.optString("email")))
+                    if (id.isNotBlank()) {
+                        put(id, FriendProfile(row.optString("full_name"), row.optString("email"), nullableString(row, "avatar_url")))
+                    }
                 }
             }
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { emptyMap() }
+    }
+
+    suspend fun createTableInvitation(
+        inviteeId: String,
+        tableSessionId: String,
+        venueId: String,
+        venueName: String,
+        tableLabel: String,
+        hostName: String,
+        hostInitials: String
+    ): Boolean {
+        lastTableInvitationError = null
+        val inviterId = currentUserId() ?: return false
+        if (!isConfigured()) {
+            lastTableInvitationError = "The service is not configured."
+            return false
+        }
+        if (inviteeId.isBlank() || tableSessionId.isBlank()) {
+            lastTableInvitationError = "The friend or table is missing."
+            return false
+        }
+        return try {
+            val body = JSONObject().apply {
+                put("inviter_id", inviterId)
+                put("invitee_id", inviteeId)
+                put("table_session_id", tableSessionId)
+                put("venue_id", venueId)
+                put("venue_name", venueName)
+                put("table_label", tableLabel)
+                put("host_name", hostName)
+                put("host_initials", hostInitials)
+                put("status", "PENDING")
+            }
+            val response = httpClient.post("$supabaseUrl/rest/v1/table_invitations") {
+                header("apikey", supabaseAnonKey)
+                header("Authorization", "Bearer ${bearerToken()}")
+                header("Prefer", "resolution=ignore-duplicates,return=minimal")
+                contentType(ContentType.Application.Json)
+                setBody(body.toString())
+            }
+            if (response.status.value in 200..299) {
+                true
+            } else {
+                val body = response.bodyAsText()
+                val serverMessage = runCatching {
+                    JSONObject(body).optString("message")
+                        .ifBlank { JSONObject(body).optString("details") }
+                }.getOrNull().orEmpty()
+                lastTableInvitationError = if (serverMessage.contains("row-level security", ignoreCase = true)) {
+                    "Invite an accepted friend from your active table."
+                } else {
+                    serverMessage.takeIf { it.isNotBlank() }
+                        ?: "Couldn’t send the invitation."
+                }
+                false
+            }
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { false }
+    }
+
+    suspend fun getPendingTableInvitations(): List<TableInvitation> {
+        val userId = currentUserId() ?: return emptyList()
+        if (!isConfigured()) return emptyList()
+        return try {
+            val response = httpClient.get(
+                "$supabaseUrl/rest/v1/table_invitations?invitee_id=eq.$userId&status=eq.PENDING&select=*&order=created_at.desc"
+            ) {
+                header("apikey", supabaseAnonKey)
+                header("Authorization", "Bearer ${bearerToken()}")
+            }
+            if (response.status.value !in 200..299) return emptyList()
+            val rows = JSONArray(response.bodyAsText())
+            buildList {
+                for (index in 0 until rows.length()) {
+                    val row = rows.getJSONObject(index)
+                    add(TableInvitation(
+                        id = row.optString("id"),
+                        inviterId = row.optString("inviter_id"),
+                        inviteeId = row.optString("invitee_id"),
+                        tableSessionId = row.optString("table_session_id"),
+                        venueId = row.optString("venue_id"),
+                        venueName = row.optString("venue_name"),
+                        tableLabel = row.optString("table_label"),
+                        hostName = row.optString("host_name"),
+                        hostInitials = row.optString("host_initials"),
+                        status = row.optString("status", "PENDING"),
+                        createdAt = row.optString("created_at")
+                    ))
+                }
+            }
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { emptyList() }
+    }
+
+    suspend fun respondToTableInvitation(invitationId: String, accepted: Boolean): Boolean {
+        val userId = currentUserId() ?: return false
+        if (!isConfigured() || invitationId.isBlank()) return false
+        return try {
+            val response = httpClient.patch("$supabaseUrl/rest/v1/table_invitations?id=eq.${Uri.encode(invitationId)}&invitee_id=eq.$userId&status=eq.PENDING") {
+                header("apikey", supabaseAnonKey)
+                header("Authorization", "Bearer ${bearerToken()}")
+                header("Prefer", "return=minimal")
+                contentType(ContentType.Application.Json)
+                setBody(JSONObject().apply {
+                    put("status", if (accepted) "ACCEPTED" else "DECLINED")
+                    put("responded_at", java.time.Instant.now().toString())
+                }.toString())
+            }
+            response.status.value in 200..299
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { false }
     }
 
     suspend fun createReservation(ticket: ReservationTicket): Boolean {
@@ -790,6 +964,22 @@ object SupabaseClient {
             }
             if (response.status.value !in 200..299) false
             else JSONArray(response.bodyAsText()).length() > 0
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { false }
+    }
+
+    suspend fun finishReservationsForTable(venueId: String, areaName: String): Boolean {
+        if (!isConfigured() || venueId.isBlank() || areaName.isBlank()) return false
+        return try {
+            val response = httpClient.patch(
+                "$supabaseUrl/rest/v1/reservations?venue_id=eq.${Uri.encode(venueId)}&area_name=eq.${Uri.encode(areaName)}&status=in.(ACTIVE,CHECKED_IN)"
+            ) {
+                header("apikey", supabaseAnonKey)
+                header("Authorization", "Bearer ${bearerToken()}")
+                header("Prefer", "return=minimal")
+                contentType(ContentType.Application.Json)
+                setBody(JSONObject().put("status", "COMPLETED").toString())
+            }
+            response.status.value in 200..299
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { false }
     }
 
@@ -910,6 +1100,46 @@ object SupabaseClient {
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { false }
     }
 
+    suspend fun updateTableMembers(sessionId: String, members: List<TableMember>): Boolean {
+        if (!isConfigured() || sessionId.isBlank()) return false
+        return try {
+            val response = httpClient.patch("$supabaseUrl/rest/v1/table_sessions?id=eq.$sessionId") {
+                header("apikey", supabaseAnonKey); header("Authorization", "Bearer ${bearerToken()}")
+                header("Prefer", "return=minimal"); contentType(ContentType.Application.Json)
+                setBody(JSONObject().put("members", JSONArray(members.map { member ->
+                    JSONObject().apply {
+                        put("name", member.name); put("initials", member.initials)
+                        put("is_host", member.isHost); put("seat_number", member.seatNumber)
+                        put("payment_status", member.paymentStatus)
+                    }
+                })).toString())
+            }
+            response.status.value in 200..299
+        } catch (_: Exception) { false }
+    }
+
+    suspend fun markTableMemberPaid(sessionId: String, seatNumber: Int): Boolean {
+        if (!isConfigured() || sessionId.isBlank()) return false
+        return try {
+            val lookup = httpClient.get("$supabaseUrl/rest/v1/table_sessions?id=eq.$sessionId&select=members&limit=1") {
+                header("apikey", supabaseAnonKey); header("Authorization", "Bearer ${bearerToken()}")
+            }
+            val rows = JSONArray(lookup.bodyAsText())
+            if (rows.length() == 0) return false
+            val members = rows.getJSONObject(0).optJSONArray("members") ?: JSONArray()
+            for (index in 0 until members.length()) {
+                val member = members.optJSONObject(index) ?: continue
+                if (member.optInt("seat_number") == seatNumber) member.put("payment_status", "PAID")
+            }
+            val response = httpClient.patch("$supabaseUrl/rest/v1/table_sessions?id=eq.$sessionId") {
+                header("apikey", supabaseAnonKey); header("Authorization", "Bearer ${bearerToken()}")
+                header("Prefer", "return=minimal"); contentType(ContentType.Application.Json)
+                setBody(JSONObject().put("members", members).toString())
+            }
+            response.status.value in 200..299
+        } catch (_: Exception) { false }
+    }
+
     suspend fun markReservationPaid(ticketCode: String, amount: Int, itemsSummary: String): Boolean {
         if (!isConfigured()) return false
         return try {
@@ -1010,14 +1240,14 @@ object SupabaseClient {
                 put("host_initials", session.hostInitials)
                 put("total_seats", session.totalSeats)
                 put("filled_seats", session.filledSeats)
-                // An open merchant space must explicitly remain open. This also
-                // protects against older projects that accidentally assigned a
-                // default value to closed_at.
                 put("opened_at", session.openedAt?.let { it } ?: JSONObject.NULL)
                 put("closed_at", session.closedAt?.let { it } ?: JSONObject.NULL)
                 put("is_sport", session.isSport)
                 put("court_price", session.courtPrice)
                 put("player_limit", session.playerLimit)
+                put("pricing_mode", session.pricingMode)
+                put("availability_start", session.availabilityStart)
+                put("availability_end", session.availabilityEnd)
                 put("tags", JSONArray(session.tags))
                 put("members", JSONArray(session.members.map { member ->
                     JSONObject().apply {
@@ -1025,6 +1255,8 @@ object SupabaseClient {
                         put("initials", member.initials)
                         put("is_host", member.isHost)
                         put("seat_number", member.seatNumber)
+                        put("payment_status", member.paymentStatus)
+                        member.userId?.let { put("user_id", it) }
                     }
                 }))
             }

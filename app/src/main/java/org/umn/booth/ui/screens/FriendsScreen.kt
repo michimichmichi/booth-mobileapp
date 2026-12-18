@@ -2,7 +2,6 @@ package org.umn.booth.ui.screens
 
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,12 +18,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -48,23 +51,37 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import android.Manifest
+import android.app.Activity
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.ActivityCompat
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import org.umn.booth.data.repository.BoothRepository
+import org.umn.booth.data.network.SupabaseClient
+import org.umn.booth.data.model.TableInvitation
+import org.umn.booth.data.model.TableSession
 import org.umn.booth.ui.components.InitialsAvatar
 import org.umn.booth.ui.theme.BoothSuccess
+import coil.compose.AsyncImage
 
 @Composable
 fun FriendsScreen(
     userInitials: String = "AR",
+    userName: String = "",
     userEmail: String = "",
     onExploreClick: () -> Unit,
     onReservationsClick: () -> Unit,
     onCommunityClick: () -> Unit,
-    onProfileClick: () -> Unit
+    onProfileClick: () -> Unit,
+    pendingTableSessionId: String? = null,
+    onTableInvitationAccepted: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val repository = remember { BoothRepository(context) }
@@ -80,16 +97,43 @@ fun FriendsScreen(
     var tableInviteCode by remember { mutableStateOf("") }
     var tableInviteError by remember { mutableStateOf<String?>(null) }
     var isValidatingTableInvite by remember { mutableStateOf(false) }
+    var isSendingTableInvite by remember { mutableStateOf(false) }
+    var pendingInvitations by remember { mutableStateOf<List<TableInvitation>>(emptyList()) }
+    var inviteTableSession by remember { mutableStateOf<TableSession?>(null) }
+    var inviteTableVenueName by remember { mutableStateOf("") }
+    var inviteFriendId by remember { mutableStateOf<String?>(null) }
     val friends = remember { mutableStateListOf<String>() }
-    var profiles by remember { mutableStateOf<Map<String, Pair<String, String>>>(emptyMap()) }
+    var profiles by remember { mutableStateOf<Map<String, org.umn.booth.data.model.FriendProfile>>(emptyMap()) }
 
     suspend fun reloadFriends() {
         friends.clear()
         friends.addAll(repository.getFriendUserIds())
-        profiles = repository.getFriendProfiles()
+        val loadedProfiles = repository.getFriendProfiles()
+        profiles = loadedProfiles
+        pendingInvitations = repository.getPendingTableInvitations().map { invitation ->
+            val inviterProfile = loadedProfiles[invitation.inviterId]
+            val profileName = inviterProfile?.name?.trim().orEmpty()
+            val profileEmail = inviterProfile?.email?.substringBefore("@")?.trim().orEmpty()
+            invitation.copy(hostName = profileName.ifBlank { profileEmail }.ifBlank { invitation.hostName })
+        }
     }
 
-    LaunchedEffect(Unit) { reloadFriends() }
+    LaunchedEffect(Unit) {
+        if (repository.isOnline()) reloadFriends()
+    }
+    LaunchedEffect(Unit) {
+        val activity = context as? Activity
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            activity != null &&
+            androidx.core.content.ContextCompat.checkSelfPermission(activity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 4202)
+        }
+    }
+    LaunchedEffect(pendingTableSessionId) {
+        inviteTableSession = pendingTableSessionId?.let { repository.getTableSessionById(it) }
+        inviteTableVenueName = inviteTableSession?.let { repository.getVenueById(it.venueId)?.name }.orEmpty()
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -112,6 +156,81 @@ fun FriendsScreen(
                 Column {
                     Text("Friends", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     Text("Connect with people you want to meet at BOOTH.", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if (pendingInvitations.isNotEmpty()) {
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Icon(Icons.Default.Notifications, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Table invitations", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            }
+                            pendingInvitations.forEach { invitation ->
+                                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    Text(
+                                        "${invitation.hostName.ifBlank { "A friend" }} invited you to ${invitation.venueName} • ${invitation.tableLabel}",
+                                        fontSize = 13.sp,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(
+                                            onClick = {
+                                                scope.launch {
+                                                    if (repository.respondToTableInvitation(invitation.id, true)) {
+                                                        pendingInvitations = pendingInvitations.filterNot { it.id == invitation.id }
+                                                        onTableInvitationAccepted(invitation.tableSessionId)
+                                                    } else message = "Couldn’t accept the invitation."
+                                                }
+                                            },
+                                            modifier = Modifier.weight(1f).height(38.dp),
+                                            contentPadding = PaddingValues(horizontal = 8.dp)
+                                        ) {
+                                            Icon(Icons.Default.Check, null, Modifier.size(15.dp)); Spacer(Modifier.width(4.dp)); Text("Accept", fontSize = 12.sp)
+                                        }
+                                        Button(
+                                            onClick = {
+                                                scope.launch {
+                                                    if (repository.respondToTableInvitation(invitation.id, false)) {
+                                                        pendingInvitations = pendingInvitations.filterNot { it.id == invitation.id }
+                                                    } else message = "Couldn’t decline the invitation."
+                                                }
+                                            },
+                                            modifier = Modifier.weight(1f).height(38.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface),
+                                            contentPadding = PaddingValues(horizontal = 8.dp)
+                                        ) {
+                                            Icon(Icons.Default.Close, null, Modifier.size(15.dp)); Spacer(Modifier.width(4.dp)); Text("Decline", fontSize = 12.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (inviteTableSession != null) {
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                    ) {
+                        Column(Modifier.padding(14.dp)) {
+                            Text("Invite friends to this table", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Text(
+                                "${inviteTableVenueName.ifBlank { "Venue" }} • ${inviteTableSession!!.tableNumber} • ${inviteTableSession!!.locationArea}",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
             }
             item {
@@ -143,12 +262,12 @@ fun FriendsScreen(
                                             val code = friendCodeInput.trim()
                                             message = when {
                                                 code.isBlank() -> "Enter a friend code first."
-                                                !repository.isOnline() -> "You are offline. Connect to the internet to add a friend."
+                                                !repository.isOnline() -> "Offline"
                                                 !repository.friendInviteExists(code) -> "That friend code is invalid or expired."
                                                 repository.acceptFriendInvite(code, userEmail.ifBlank { userInitials }) -> {
                                                     reloadFriends(); friendCodeInput = ""; "Friend added."
                                                 }
-                                                else -> "Could not add this friend."
+                                                else -> "Couldn’t add this friend."
                                             }
                                         } finally {
                                             isAddingFriend = false
@@ -182,13 +301,17 @@ fun FriendsScreen(
                                     isCreatingInvite = true
                                     scope.launch {
                                         try {
-                                            val code = repository.createFriendInvite(userEmail.ifBlank { userInitials })
-                                            if (code != null) {
-                                                friendInviteCode = code
-                                                invitePrefs.edit().putString(invitePrefKey, code).apply()
-                                                message = null
+                                            if (!repository.isOnline()) {
+                                                message = "Offline"
                                             } else {
-                                                message = "Could not create an invite code. Check your connection and try again."
+                                                val code = repository.createFriendInvite(userEmail.ifBlank { userInitials })
+                                                if (code != null) {
+                                                    friendInviteCode = code
+                                                    invitePrefs.edit().putString(invitePrefKey, code).apply()
+                                                    message = null
+                                                } else {
+                                                    message = "Couldn’t create an invite code. Try again."
+                                                }
                                             }
                                         } finally {
                                             isCreatingInvite = false
@@ -224,27 +347,58 @@ fun FriendsScreen(
             }
             items(friends) { id ->
                 val profile = profiles[id]
-                val name = profile?.first?.takeIf { it.isNotBlank() } ?: profile?.second?.substringBefore("@")?.takeIf { it.isNotBlank() } ?: "Friend ${id.take(8)}"
+                val name = profile?.name?.takeIf { it.isNotBlank() } ?: profile?.email?.substringBefore("@")?.takeIf { it.isNotBlank() } ?: "Friend ${id.take(8)}"
                 val initials = name.split(" ").filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }.ifBlank { id.take(2).uppercase() }
                 Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
                     Column(Modifier.padding(12.dp)) {
                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            InitialsAvatar(initials = initials, size = 38.dp, backgroundColor = BoothSuccess)
+                            if (!profile?.avatarUrl.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = profile?.avatarUrl,
+                                    contentDescription = "$name profile photo",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(38.dp).clip(CircleShape)
+                                )
+                            } else {
+                                InitialsAvatar(initials = initials, size = 38.dp, backgroundColor = BoothSuccess)
+                            }
                             Spacer(Modifier.width(10.dp))
                             Column { Text(name, fontWeight = FontWeight.Bold); Text("BOOTH friend", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         }
                         Spacer(Modifier.height(9.dp))
                         Button(
                             onClick = {
-                                tableInviteCode = ""
-                                tableInviteError = null
-                                inviteFriendName = name
+                                val table = inviteTableSession
+                                if (table != null) {
+                                    if (isSendingTableInvite) return@Button
+                                    isSendingTableInvite = true
+                                    scope.launch {
+                                        try {
+                                            message = if (repository.createTableInvitation(
+                                                    inviteeId = id,
+                                                    tableSessionId = table.id,
+                                                    venueId = table.venueId,
+                                                    venueName = inviteTableVenueName,
+                                                    tableLabel = "${table.tableNumber} • ${table.locationArea}",
+                                                    hostName = userName.ifBlank { "Your friend" },
+                                                    hostInitials = userInitials
+                                                )
+                                            ) "Invitation sent to $name." else "Couldn’t send the invitation."
+                                        } finally { isSendingTableInvite = false }
+                                    }
+                                } else {
+                                    tableInviteCode = ""
+                                    tableInviteError = null
+                                    inviteFriendId = id
+                                    inviteFriendName = name
+                                }
                             },
+                            enabled = !isSendingTableInvite,
                             modifier = Modifier.fillMaxWidth().height(40.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp),
                             shape = RoundedCornerShape(11.dp)
                         ) {
-                            Text("Invite to a table", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(if (inviteTableSession != null) "Invite to this table" else "Invite to a table", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -254,11 +408,11 @@ fun FriendsScreen(
 
     inviteFriendName?.let { friendName ->
         AlertDialog(
-            onDismissRequest = { inviteFriendName = null },
+            onDismissRequest = { inviteFriendName = null; inviteFriendId = null },
             title = { Text("Invite $friendName") },
             text = {
                 Column {
-                    Text("Enter the table invite code you want to share with this friend.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Enter the table invite code. BOOTH will send the invitation directly to $friendName.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
                         value = tableInviteCode,
@@ -283,16 +437,30 @@ fun FriendsScreen(
                             scope.launch {
                                 try {
                                     when {
-                                        !repository.isOnline() -> tableInviteError = "You are offline. Connect to check the table code."
-                                        repository.getCommunityByInviteCode(code) == null -> tableInviteError = "That table code was not found. Check the code and try again."
-                                        else -> {
-                                            val shareText = "Join my BOOTH table with code $code"
-                                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                                type = "text/plain"
-                                                putExtra(Intent.EXTRA_TEXT, shareText)
-                                            }
-                                            context.startActivity(Intent.createChooser(shareIntent, "Invite $friendName to a table"))
+                                        !repository.isOnline() -> tableInviteError = "Offline"
+                                inviteFriendId == null -> tableInviteError = "Select a friend first."
+                                else -> {
+                                    val community = repository.getCommunityByInviteCode(code)
+                                    val table = community?.tableSessionId?.let { repository.getTableSessionById(it) }
+                                    when {
+                                        community == null || table == null -> tableInviteError = "Table code not found."
+                                        table.hostUserId != org.umn.booth.data.network.SupabaseClient.currentUserId() -> tableInviteError = "Only the table host can send this invitation."
+                                        repository.createTableInvitation(
+                                            inviteeId = inviteFriendId.orEmpty(),
+                                            tableSessionId = table.id,
+                                            venueId = table.venueId,
+                                            venueName = community.venueName,
+                                            tableLabel = "${table.tableNumber} • ${table.locationArea}",
+                                            hostName = userName.ifBlank { table.hostName },
+                                            hostInitials = userInitials
+                                        ) -> {
+                                            message = "Invitation sent to $friendName. They can accept it in Friends."
                                             inviteFriendName = null
+                                            inviteFriendId = null
+                                        }
+                                        else -> tableInviteError = SupabaseClient.lastTableInvitationError
+                                            ?: "Couldn’t send the invitation."
+                                    }
                                         }
                                     }
                                 } finally {
@@ -302,10 +470,10 @@ fun FriendsScreen(
                         }
                     },
                     enabled = tableInviteCode.isNotBlank() && !isValidatingTableInvite
-                ) { Text(if (isValidatingTableInvite) "Checking…" else "Share invite") }
+                ) { Text(if (isValidatingTableInvite) "Sending…" else "Send invitation") }
             },
             dismissButton = {
-                TextButton(onClick = { inviteFriendName = null }) { Text("Cancel") }
+                TextButton(onClick = { inviteFriendName = null; inviteFriendId = null }) { Text("Cancel") }
             }
         )
     }

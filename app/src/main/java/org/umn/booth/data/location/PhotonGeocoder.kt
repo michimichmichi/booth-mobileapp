@@ -21,7 +21,6 @@ data class PhotonPlace(
     val longitude: Double
 )
 
-/** OpenStreetMap geocoding: Photon first, Nominatim as a fallback. */
 object PhotonGeocoder {
     private const val TAG = "PhotonGeocoder"
     private const val PHOTON_URL = "https://photon.komoot.io"
@@ -71,7 +70,6 @@ object PhotonGeocoder {
         return places
     }
 
-    /** Returns null when the request itself failed, so callers stop instead of timing out per variant. */
     private suspend fun searchPhoton(term: String): List<PhotonPlace>? {
         return try {
             val response = httpClient.get("$PHOTON_URL/api/") {

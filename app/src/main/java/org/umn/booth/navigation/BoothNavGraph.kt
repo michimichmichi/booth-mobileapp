@@ -13,6 +13,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
@@ -44,6 +55,7 @@ import org.umn.booth.ui.screens.UserRole
 import org.umn.booth.ui.screens.VenueDetailScreen
 import org.umn.booth.data.network.SupabaseClient
 import org.umn.booth.data.repository.BoothRepository
+import org.umn.booth.data.model.isMerchantSetupComplete
 
 sealed class Screen(val route: String) {
     data object Splash : Screen("splash")
@@ -72,6 +84,9 @@ sealed class Screen(val route: String) {
     data object Friends : Screen("friends")
     data object Profile : Screen("profile")
     data object MerchantLogin : Screen("merchant_login")
+    data object MerchantSetup : Screen("merchant_setup/{venueId}") {
+        fun createRoute(venueId: String) = "merchant_setup/$venueId"
+    }
     data object MerchantDashboard : Screen("merchant_dashboard/{venueId}") {
         fun createRoute(venueId: String) = "merchant_dashboard/$venueId"
     }
@@ -85,11 +100,13 @@ fun BoothNavGraph(
 ) {
     val context = LocalContext.current
     val session = viewModel<BoothSessionViewModel>()
-    var registeredUserInitials by rememberSaveable { mutableStateOf("?") }
-    var registeredUserName by rememberSaveable { mutableStateOf("Your profile") }
-    var registeredUserEmail by rememberSaveable { mutableStateOf("") }
+    val repository = remember { BoothRepository(context) }
+    var registeredUserInitials by remember { mutableStateOf("?") }
+    var registeredUserName by remember { mutableStateOf("Your profile") }
+    var registeredUserEmail by remember { mutableStateOf("") }
     val userProfileBitmap = session.userProfileBitmap
-    var pendingInviteCode by rememberSaveable { mutableStateOf("") }
+    var pendingInviteCode by remember { mutableStateOf("") }
+    var pendingFriendTableSessionId by remember { mutableStateOf<String?>(null) }
     var pendingSignupName by rememberSaveable { mutableStateOf("") }
     var pendingSignupEmail by rememberSaveable { mutableStateOf("") }
     var pendingSignupPhone by rememberSaveable { mutableStateOf("") }
@@ -98,8 +115,29 @@ fun BoothNavGraph(
     val isCompletingRegistration = session.isCompletingRegistration
     val completionError = session.completionError
     var splashHandled by remember { mutableStateOf(false) }
+    var syncStatus by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    val repository = remember { BoothRepository(context) }
+    LaunchedEffect(Unit) {
+        var firstCheck = true
+        while (true) {
+            val hadPendingChanges = repository.pendingSyncCount() > 0
+            if (firstCheck || hadPendingChanges) syncStatus = "Syncing…"
+            repository.syncPendingChanges()
+            val currentStatus = repository.syncStatusLabel()
+            when {
+                currentStatus == "Offline" -> syncStatus = "Offline"
+                currentStatus.startsWith("Pending") -> syncStatus = currentStatus
+                firstCheck -> {
+                    syncStatus = "Synced"
+                    delay(1_500)
+                    syncStatus = null
+                }
+                else -> syncStatus = null
+            }
+            firstCheck = false
+            delay(5_000)
+        }
+    }
     val sessionRefresh = remember { CompletableDeferred<Boolean>() }
 
     fun clearPendingSignup() {
@@ -134,9 +172,17 @@ fun BoothNavGraph(
         }
     }
 
+    fun openMerchantVenue(venueId: String) {
+        scope.launch {
+            repository.getVenues()
+            val setupComplete = repository.getVenueById(venueId)?.let(::isMerchantSetupComplete) == true
+            val route = if (setupComplete) Screen.MerchantDashboard.createRoute(venueId) else Screen.MerchantSetup.createRoute(venueId)
+            navController.navigate(route) { popUpTo(0) { inclusive = true } }
+        }
+    }
+
     LaunchedEffect(Unit) {
         sessionRefresh.complete(SupabaseClient.refreshSession())
-        repository.syncPendingChanges()
         SupabaseClient.getCurrentProfile()?.let { profile ->
             if (profile.first.isNotBlank()) {
                 registeredUserName = profile.first
@@ -151,9 +197,11 @@ fun BoothNavGraph(
         }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     NavHost(
         navController = navController,
-        startDestination = Screen.Splash.route
+        startDestination = Screen.Splash.route,
+        modifier = Modifier.fillMaxSize()
     ) {
 
         composable(Screen.Splash.route) {
@@ -166,8 +214,16 @@ fun BoothNavGraph(
                         val nextRoute = if (SupabaseClient.isAuthenticated()) {
                             val avatar = SupabaseClient.getCurrentProfileAvatarUrl()
                             val merchantVenue = SupabaseClient.getLinkedMerchantVenue()
+                            val merchantSetupComplete = merchantVenue?.let {
+                                repository.getVenues()
+                                repository.getVenueById(it)?.let(::isMerchantSetupComplete) == true
+                            } == true
                             when {
-                                merchantVenue != null -> Screen.MerchantDashboard.createRoute(merchantVenue)
+                                merchantVenue != null -> if (merchantSetupComplete) {
+                                    Screen.MerchantDashboard.createRoute(merchantVenue)
+                                } else {
+                                    Screen.MerchantSetup.createRoute(merchantVenue)
+                                }
                                 !avatar.isNullOrBlank() && SupabaseClient.getCurrentProfileFaceVerified() != true -> {
                                     if (userProfileBitmap == null) {
                                         session.userProfileBitmap = SupabaseClient.downloadImageBitmap(avatar)
@@ -239,9 +295,17 @@ fun BoothNavGraph(
                         launchSingleTop = true
                     }
                 },
-                onLoginSuccess = {
+                onLoginSuccess = { merchantAccount ->
                     clearPendingSignup()
-                    scope.launch {
+                    if (merchantAccount != null) {
+                        if (merchantAccount.venueId.isNotBlank()) {
+                            openMerchantVenue(merchantAccount.venueId)
+                        } else {
+                            Toast.makeText(context, "Merchant setup is incomplete.", Toast.LENGTH_LONG).show()
+                            SupabaseClient.signOut()
+                        }
+                    } else {
+                        scope.launch {
                         var profileEmail = registeredUserEmail
                         SupabaseClient.getCurrentProfile()?.let { profile ->
                             if (profile.first.isNotBlank()) {
@@ -282,6 +346,7 @@ fun BoothNavGraph(
                         navController.navigate(nextRoute) {
                             popUpTo(0) { inclusive = true }
                         }
+                        }
                     }
                 }
             )
@@ -318,13 +383,12 @@ fun BoothNavGraph(
                         scope.launch {
                             try {
                                 if (pendingSignupEmail.isBlank()) {
-                                    // Existing account: verification is the only step to save.
                                     if (SupabaseClient.markFaceVerified()) {
                                         navController.navigate(Screen.Explore.route) {
                                             popUpTo(0) { inclusive = true }
                                         }
                                     } else {
-                                        session.completionError = "Could not save face verification. Check your connection and try again."
+                                        session.completionError = "Couldn’t save face verification. Try again."
                                     }
                                     return@launch
                                 }
@@ -332,7 +396,7 @@ fun BoothNavGraph(
                                 if (!SupabaseClient.isAuthenticated()) {
                                     val ok = SupabaseClient.signUp(pendingSignupEmail, pendingSignupPassword, pendingSignupName, pendingSignupPhone)
                                     if (!ok) {
-                                        session.completionError = SupabaseClient.lastAuthError ?: "Could not create the account."
+                                        session.completionError = SupabaseClient.lastAuthError ?: "Couldn’t create your account."
                                         return@launch
                                     }
                                     if (!SupabaseClient.isAuthenticated()) {
@@ -361,11 +425,11 @@ fun BoothNavGraph(
                                 }
                                 val imageUrl = SupabaseClient.uploadProfileImage(pendingSignupEmail, photo)
                                 if (imageUrl == null || !SupabaseClient.saveProfileAvatar(imageUrl)) {
-                                    session.completionError = "Could not save your profile photo. Check your connection and try again."
+                                    session.completionError = "Couldn’t save your profile photo. Try again."
                                     return@launch
                                 }
                                 if (!SupabaseClient.markFaceVerified()) {
-                                    session.completionError = "Could not save face verification. Check your connection and try again."
+                                    session.completionError = "Couldn’t save face verification. Try again."
                                     return@launch
                                 }
 
@@ -449,6 +513,10 @@ fun BoothNavGraph(
                 onNavigateBack = { navController.popBackStack() },
                 onProceedToPreOrder = { tableId ->
                     navController.navigate(Screen.PreOrder.createRoute(tableId))
+                },
+                onInviteFriends = { tableSessionId ->
+                    pendingFriendTableSessionId = tableSessionId
+                    navigateBottomTab(Screen.Friends.route)
                 }
             )
         }
@@ -528,11 +596,17 @@ fun BoothNavGraph(
         composable(Screen.Friends.route) {
             FriendsScreen(
                 userInitials = registeredUserInitials,
+                userName = registeredUserName,
                 userEmail = registeredUserEmail,
                 onExploreClick = { navigateBottomTab(Screen.Explore.route) },
                 onReservationsClick = { navigateBottomTab(Screen.ReservationPass.route) },
                 onCommunityClick = { navigateBottomTab(Screen.Community.route) },
-                onProfileClick = { navigateBottomTab(Screen.Profile.route) }
+                onProfileClick = { navigateBottomTab(Screen.Profile.route) },
+                pendingTableSessionId = pendingFriendTableSessionId,
+                onTableInvitationAccepted = { tableSessionId ->
+                    pendingFriendTableSessionId = null
+                    navController.navigate(Screen.FloorPlan.createRoute(tableSessionId))
+                }
             )
         }
 
@@ -548,6 +622,9 @@ fun BoothNavGraph(
                 onReservationsClick = { navigateBottomTab(Screen.ReservationPass.route) },
                 onCommunityClick = { navigateBottomTab(Screen.Community.route) },
                 onFriendsClick = { navigateBottomTab(Screen.Friends.route) },
+                onSavedVenueClick = { venueId ->
+                    navController.navigate(Screen.VenueDetail.createRoute(venueId))
+                },
                 onAccountUpdated = { name, email ->
                     registeredUserName = name
                     registeredUserEmail = email
@@ -555,7 +632,6 @@ fun BoothNavGraph(
                         .map { it.first().uppercase() }.take(2).joinToString("")
                 },
                 onProfilePhotoUpdated = { bitmap -> session.userProfileBitmap = bitmap },
-                onMerchantModeClick = { navController.navigate(Screen.MerchantLogin.route) },
                 onSignOutClick = {
                     repository.clearPrivateCache()
                     SupabaseClient.signOut()
@@ -573,9 +649,36 @@ fun BoothNavGraph(
         composable(Screen.MerchantLogin.route) {
             MerchantLoginScreen(
                 onNavigateBack = { navigateBackToAuth() },
-                onLoginSuccess = { venueId ->
+                onLoginSuccess = { merchantAccount ->
+                    if (merchantAccount != null && merchantAccount.venueId.isNotBlank()) {
+                        openMerchantVenue(merchantAccount.venueId)
+                    } else if (merchantAccount == null) {
+                        navController.navigate(Screen.Explore.route) {
+                            popUpTo(0) { inclusive = true }
+                        }
+                    } else {
+                        Toast.makeText(context, "Merchant setup is incomplete.", Toast.LENGTH_LONG).show()
+                        SupabaseClient.signOut()
+                    }
+                }
+            )
+        }
+
+        composable(
+            route = Screen.MerchantSetup.route,
+            arguments = listOf(navArgument("venueId") { type = NavType.StringType })
+        ) { backStackEntry ->
+            val venueId = backStackEntry.arguments?.getString("venueId").orEmpty()
+            MerchantDashboardScreen(
+                venueId = venueId,
+                onNavigateBack = { SupabaseClient.signOut(); navigateBackToAuth() },
+                onSwitchToCustomer = { SupabaseClient.signOut(); navigateBackToAuth() },
+                onSwitchBranch = { SupabaseClient.signOut(); navigateBackToAuth() },
+                onLogout = { SupabaseClient.signOut(); navigateBackToAuth() },
+                setupMode = true,
+                onSetupComplete = {
                     navController.navigate(Screen.MerchantDashboard.createRoute(venueId)) {
-                        popUpTo(0) { inclusive = true }
+                        popUpTo(Screen.MerchantSetup.route) { inclusive = true }
                     }
                 }
             )
@@ -618,6 +721,21 @@ fun BoothNavGraph(
                 }
             )
         }
+    }
+    if (SupabaseClient.isAuthenticated() && syncStatus != null) {
+        Surface(
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 4.dp),
+            color = when {
+                syncStatus == "Offline" -> MaterialTheme.colorScheme.errorContainer
+                syncStatus?.startsWith("Pending") == true -> MaterialTheme.colorScheme.tertiaryContainer
+                else -> MaterialTheme.colorScheme.primaryContainer
+            },
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+            tonalElevation = 2.dp
+        ) {
+            Text(syncStatus.orEmpty(), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+        }
+    }
     }
 }
 

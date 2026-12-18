@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -60,7 +62,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
 import org.umn.booth.data.repository.BoothRepository
-import org.umn.booth.data.network.SupabaseClient
+import org.umn.booth.data.repository.AuthRepository
+import org.umn.booth.data.model.MerchantBusinessType
 import org.umn.booth.ui.theme.BoothPrimary
 import org.umn.booth.ui.theme.BoothSuccess
 
@@ -75,12 +78,14 @@ data class MerchantAccount(
 @Composable
 fun MerchantLoginScreen(
     onNavigateBack: () -> Unit,
-    onLoginSuccess: (String) -> Unit
+    onLoginSuccess: (org.umn.booth.data.network.MerchantAccountInfo?) -> Unit
 ) {
     val context = LocalContext.current
+    val authRepository = remember { AuthRepository() }
     var emailInput by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var passwordInput by remember { mutableStateOf("") }
     var fullNameInput by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var businessType by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(MerchantBusinessType.RESTAURANT.storageValue) }
     var isSignUp by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var isSubmitting by remember { mutableStateOf(false) }
     var formMessage by remember { mutableStateOf<String?>(null) }
@@ -124,6 +129,7 @@ fun MerchantLoginScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .imePadding()
+                .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 8.dp)
         ) {
@@ -173,12 +179,29 @@ fun MerchantLoginScreen(
                     singleLine = true
                 )
                 Spacer(modifier = Modifier.height(10.dp))
+                Text("Business type", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    MerchantBusinessType.entries.forEach { option ->
+                        val selected = businessType == option.storageValue
+                        OutlinedButton(
+                            onClick = { businessType = option.storageValue },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                                contentColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                            ),
+                            border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
+                        ) { Text(if (option == MerchantBusinessType.SPORTS) "Sports venue" else "Restaurant / café", fontSize = 12.sp) }
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
             }
 
             OutlinedTextField(
                 value = emailInput,
                 onValueChange = { emailInput = it },
-                label = { Text("Manager / Cashier Email") },
+                label = { Text("Merchant email") },
                 leadingIcon = { Icon(Icons.Default.Email, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
@@ -215,42 +238,43 @@ fun MerchantLoginScreen(
                                 formMessage = "Enter your name, a valid email, and a password of at least 6 characters."
                                 return@launch
                             }
-                            // Do not reuse an unrelated customer session for a merchant sign-in/sign-up.
-                            SupabaseClient.signOut()
+                            authRepository.signOut()
                             val valid = if (signup) {
-                                SupabaseClient.signUp(email, passwordInput, fullNameInput, "")
+                                authRepository.signUp(email, passwordInput, fullNameInput, "")
                             } else {
-                                SupabaseClient.signIn(email, passwordInput)
+                                authRepository.signIn(email, passwordInput)
                             }
                             if (valid) {
-                                if (!SupabaseClient.isAuthenticated()) {
+                                if (!authRepository.isAuthenticated()) {
                                     formMessage = "Account created. Check your email to verify it, then sign in."
                                     isSignUp = false
                                     return@launch
                                 }
-                                val accountVenueId = if (signup) {
-                                    SupabaseClient.linkMerchantVenueForEmail(email)
-                                        ?: SupabaseClient.createMerchantVenue(fullNameInput)
-                                        ?: ""
+                                val merchantAccount = if (signup) {
+                                    val venueId = authRepository.createMerchantVenue(fullNameInput, businessType) ?: ""
+                                    val selectedType = MerchantBusinessType.entries.firstOrNull { it.storageValue == businessType }
+                                        ?: MerchantBusinessType.RESTAURANT
+                                    if (venueId.isBlank()) null else org.umn.booth.data.network.MerchantAccountInfo(venueId, selectedType)
                                 } else {
-                                    // Signing in never claims or creates a branch. Only a
-                                    // previously provisioned merchant account may enter the dashboard.
-                                    SupabaseClient.getLinkedMerchantVenue() ?: ""
+                                    authRepository.getMerchantAccount()
                                 }
-                                if (accountVenueId.isNotBlank()) {
-                                    onLoginSuccess(accountVenueId)
+                                if (signup && merchantAccount == null) {
+                                    authRepository.signOut()
+                                    formMessage = "No unassigned branch is available yet."
+                                } else if (!signup || merchantAccount != null) {
+                                    onLoginSuccess(merchantAccount)
                                 } else {
-                                    SupabaseClient.signOut()
-                                    formMessage = if (signup) "No unassigned branch is available yet." else "This account has no branch assigned yet."
+                                    authRepository.signOut()
+                                    formMessage = "This account could not be identified."
                                 }
                             } else {
-                                val authError = SupabaseClient.lastAuthError.orEmpty()
+                                val authError = authRepository.lastAuthError.orEmpty()
                                 if (signup && (authError.contains("rate", ignoreCase = true) || authError.contains("too many", ignoreCase = true) || authError.contains("exceeded", ignoreCase = true))) {
                                     isSignUp = false
                                     formMessage = "Signup email limit reached. Try signing in with this email, or wait before creating another account."
                                 } else {
                                     formMessage = authError.takeIf { it.isNotBlank() }
-                                        ?: if (signup) "Could not create the account. Check the details and try again." else "Sign in failed. Check your email and password."
+                                        ?: if (signup) "Couldn’t create your account. Check your details." else "Incorrect email or password."
                                 }
                             }
                         } finally {

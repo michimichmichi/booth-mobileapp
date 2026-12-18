@@ -3,7 +3,10 @@ package org.umn.booth.data.ai
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PointF
-import android.media.FaceDetector
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.face.FaceDetection
+import com.google.mlkit.vision.face.FaceDetectorOptions
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -28,75 +31,56 @@ data class FaceBiometricComparison(
 
 object FaceMatchEngine {
 
-    // Minimum biometric threshold for face matching (68%)
     const val MATCH_THRESHOLD_PERCENT = 68
 
 
     fun analyzeFace(sourceBitmap: Bitmap): FaceAnalysisResult {
         try {
-            val targetWidth = if (sourceBitmap.width % 2 == 0) sourceBitmap.width else sourceBitmap.width - 1
-            val targetHeight = if (sourceBitmap.height % 2 == 0) sourceBitmap.height else sourceBitmap.height - 1
-            if (targetWidth <= 0 || targetHeight <= 0) {
+            if (sourceBitmap.width < 80 || sourceBitmap.height < 80) {
                 return FaceAnalysisResult(faceDetected = false, message = "Image is too small for face analysis.")
             }
-
-            val maxDim = 480
-            val scale = if (targetWidth > maxDim || targetHeight > maxDim) {
-                maxDim.toFloat() / maxOf(targetWidth, targetHeight)
-            } else {
-                1f
-            }
-
-            val scaledW = (targetWidth * scale).toInt().let { if (it % 2 != 0) it - 1 else it }
-            val scaledH = (targetHeight * scale).toInt().let { if (it % 2 != 0) it - 1 else it }.coerceAtLeast(2)
-
-            val scaledBitmap = Bitmap.createScaledBitmap(sourceBitmap, scaledW, scaledH, true)
-            val rgb565Bitmap = scaledBitmap.copy(Bitmap.Config.RGB_565, false)
-
-            val detector = FaceDetector(scaledW, scaledH, 1)
-            val faces = arrayOfNulls<FaceDetector.Face>(1)
-            val faceCount = detector.findFaces(rgb565Bitmap, faces)
-
-            if (faceCount > 0 && faces[0] != null) {
-                val face = faces[0]!!
-                val confidence = face.confidence()
-                val eyeDist = face.eyesDistance()
-                val midPt = PointF()
-                face.getMidPoint(midPt)
-
-
-                val halfBox = (eyeDist * 1.4f).toInt()
-                val left = (midPt.x - halfBox).toInt().coerceIn(0, scaledW - 1)
-                val top = (midPt.y - (halfBox * 0.9f)).toInt().coerceIn(0, scaledH - 1)
-                val right = (midPt.x + halfBox).toInt().coerceIn(left + 1, scaledW)
-                val bottom = (midPt.y + (halfBox * 1.5f)).toInt().coerceIn(top + 1, scaledH)
-
-                val faceCrop = try {
-                    Bitmap.createBitmap(scaledBitmap, left, top, right - left, bottom - top)
-                } catch (e: Exception) {
-                    scaledBitmap
-                }
-
-                return FaceAnalysisResult(
-                    faceDetected = true,
-                    confidence = confidence,
-                    eyeDistance = eyeDist / scaledW.toFloat(),
-                    midPoint = PointF(midPt.x / scaledW.toFloat(), midPt.y / scaledH.toFloat()),
-                    croppedFace = faceCrop,
-                    message = "Human face detected (Confidence: ${(confidence * 100).toInt()}%)"
-                )
-            } else {
-                return FaceAnalysisResult(
+            val options = FaceDetectorOptions.Builder()
+                .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
+                .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL)
+                .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_NONE)
+                .build()
+            val detector = FaceDetection.getClient(options)
+            val faces = Tasks.await(detector.process(InputImage.fromBitmap(sourceBitmap, 0)))
+            detector.close()
+            val face = faces.maxByOrNull { it.boundingBox.width() * it.boundingBox.height() }
+                ?: return FaceAnalysisResult(
                     faceDetected = false,
-                    confidence = 0f,
                     message = "No human face detected. Please ensure your face is well-lit and facing the camera directly."
                 )
-            }
+
+            val bounds = face.boundingBox
+            val left = bounds.left.coerceIn(0, sourceBitmap.width - 1)
+            val top = bounds.top.coerceIn(0, sourceBitmap.height - 1)
+            val right = bounds.right.coerceIn(left + 1, sourceBitmap.width)
+            val bottom = bounds.bottom.coerceIn(top + 1, sourceBitmap.height)
+            val faceCrop = Bitmap.createBitmap(sourceBitmap, left, top, right - left, bottom - top)
+            val leftEye = face.getLandmark(com.google.mlkit.vision.face.FaceLandmark.LEFT_EYE)?.position
+            val rightEye = face.getLandmark(com.google.mlkit.vision.face.FaceLandmark.RIGHT_EYE)?.position
+            val eyeDistance = if (leftEye != null && rightEye != null) {
+                kotlin.math.hypot((leftEye.x - rightEye.x).toDouble(), (leftEye.y - rightEye.y).toDouble()).toFloat()
+            } else bounds.width() * 0.35f
+            val midPoint = PointF(
+                (bounds.centerX() / sourceBitmap.width.toFloat()).coerceIn(0f, 1f),
+                (bounds.centerY() / sourceBitmap.height.toFloat()).coerceIn(0f, 1f)
+            )
+            return FaceAnalysisResult(
+                faceDetected = true,
+                confidence = 0.9f,
+                eyeDistance = eyeDistance / sourceBitmap.width.toFloat(),
+                midPoint = midPoint,
+                croppedFace = faceCrop,
+                message = "Human face detected"
+            )
         } catch (e: Exception) {
             return FaceAnalysisResult(
                 faceDetected = false,
                 confidence = 0f,
-                message = "Face analysis encountered an error: ${e.localizedMessage}"
+                message = "Face detection failed."
             )
         }
     }
@@ -109,7 +93,7 @@ object FaceMatchEngine {
             return FaceBiometricComparison(
                 isMatch = false,
                 matchPercentage = 0,
-                summary = "Verification Failed: No face detected in the live camera feed.",
+                summary = "No face detected. Center your face and try again.",
                 profileAnalysis = FaceAnalysisResult(faceDetected = false),
                 liveAnalysis = liveResult
             )
@@ -130,14 +114,13 @@ object FaceMatchEngine {
             return FaceBiometricComparison(
                 isMatch = false,
                 matchPercentage = 0,
-                summary = "Verification Failed: No face detected in the registered profile photo.",
+                summary = "No face detected in the profile photo.",
                 profileAnalysis = profileResult,
                 liveAnalysis = liveResult
             )
         }
 
 
-        // Hash
         val profileFaceCrop = profileResult.croppedFace ?: profileBitmap
         val liveFaceCrop = liveResult.croppedFace ?: liveBitmap
 
@@ -145,10 +128,8 @@ object FaceMatchEngine {
         val liveHash = computeDifferenceHash(liveFaceCrop, 16, 16)
         val hashSimilarity = computeHashSimilarity(profileHash, liveHash)
 
-        //color
         val colorSimilarity = computeColorHistogramSimilarity(profileFaceCrop, liveFaceCrop)
 
-        //landmark
         val eyeDelta = abs(profileResult.eyeDistance - liveResult.eyeDistance)
         val geometryScore = (1.0f - (eyeDelta / 0.12f)).coerceIn(0.1f, 1.0f)
 
@@ -161,7 +142,7 @@ object FaceMatchEngine {
         val summaryText = if (isMatch) {
             "Biometric Match: $matchPercentage% similarity (Passed threshold: $MATCH_THRESHOLD_PERCENT%). Identity confirmed!"
         } else {
-            "Biometric Mismatch: $matchPercentage% similarity (Failed threshold: $MATCH_THRESHOLD_PERCENT%). The live face does not match the registered profile."
+            "Faces don’t match. Try again."
         }
 
         return FaceBiometricComparison(
@@ -173,7 +154,6 @@ object FaceMatchEngine {
         )
     }
 
-    //gradient and features
     private fun computeDifferenceHash(src: Bitmap, width: Int, height: Int): BooleanArray {
         val scaled = Bitmap.createScaledBitmap(src, width + 1, height, true)
         val hash = BooleanArray(width * height)
@@ -205,12 +185,10 @@ object FaceMatchEngine {
         return matchingBits.toFloat() / totalBits.toFloat()
     }
 
-   // skintone comparison
     private fun computeColorHistogramSimilarity(bmp1: Bitmap, bmp2: Bitmap): Float {
         val hist1 = computeCbCrHistogram(bmp1)
         val hist2 = computeCbCrHistogram(bmp2)
 
-        // Histogram intersection
         var intersection = 0f
         var sum1 = 0f
         var sum2 = 0f

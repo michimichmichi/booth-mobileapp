@@ -24,11 +24,28 @@ data class Venue(
     val tableCategories: List<String> = emptyList()
 )
 
+enum class MerchantBusinessType(val storageValue: String, val label: String) {
+    RESTAURANT("RESTAURANT", "Restaurant or café"),
+    SPORTS("SPORTS", "Sports venue")
+}
+
+fun isMerchantSetupComplete(venue: Venue): Boolean =
+    venue.name.isNotBlank() && venue.category.isNotBlank() && venue.address.isNotBlank() &&
+        venue.operatingHours.isNotBlank() && venue.priceRange.isNotBlank()
+
 data class TableMember(
     val name: String,
     val initials: String,
     val isHost: Boolean = false,
-    val seatNumber: Int
+    val seatNumber: Int,
+    val paymentStatus: String = "PENDING",
+    val userId: String? = null
+)
+
+data class FriendProfile(
+    val name: String,
+    val email: String,
+    val avatarUrl: String? = null
 )
 
 data class TableSession(
@@ -52,7 +69,10 @@ data class TableSession(
     val closedAt: String? = null,
     val isSport: Boolean = false,
     val courtPrice: Int = 0,
-    val playerLimit: Int = 0
+    val playerLimit: Int = 0,
+    val pricingMode: String = "PER_HOUR",
+    val availabilityStart: String = "",
+    val availabilityEnd: String = ""
 )
 
 fun cleanVenueCategory(value: String): String =
@@ -100,6 +120,9 @@ fun normalizeIndonesianPhone(phone: String): String? {
 
 fun isSportCategory(category: String): Boolean =
     listOf("sport", "padel", "badminton", "tennis").any { category.contains(it, ignoreCase = true) }
+
+fun isGameCategory(category: String): Boolean =
+    listOf("game", "board", "mahjong").any { category.contains(it, ignoreCase = true) }
 
 fun TableSession.capacity(): Int {
     val seats = totalSeats.coerceAtLeast(1)
@@ -171,5 +194,19 @@ data class CommunityCircle(
     val circleType: String,
     val memberCount: Int,
     val nextSession: String
+)
+
+data class TableInvitation(
+    val id: String,
+    val inviterId: String,
+    val inviteeId: String,
+    val tableSessionId: String,
+    val venueId: String,
+    val venueName: String,
+    val tableLabel: String,
+    val hostName: String,
+    val hostInitials: String,
+    val status: String = "PENDING",
+    val createdAt: String = ""
 )
 

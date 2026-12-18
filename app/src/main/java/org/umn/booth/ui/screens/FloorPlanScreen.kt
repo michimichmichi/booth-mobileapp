@@ -6,7 +6,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,13 +13,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,8 +39,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -75,9 +69,7 @@ import org.umn.booth.data.model.TableSession
 import org.umn.booth.data.model.capacity
 import org.umn.booth.data.model.isSportCategory
 import org.umn.booth.data.model.memberAtSeat
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
+import org.umn.booth.data.model.isGameCategory
 import org.umn.booth.data.network.SupabaseClient
 import org.umn.booth.ui.components.InitialsAvatar
 import org.umn.booth.ui.theme.BoothPrimary
@@ -91,6 +83,7 @@ fun FloorPlanScreen(
     userName: String = "Guest",
     onNavigateBack: () -> Unit,
     onProceedToPreOrder: (String) -> Unit,
+    onInviteFriends: (String) -> Unit = {},
     viewModel: FloorPlanViewModel = viewModel()
 ) {
     LaunchedEffect(venueId) {
@@ -119,7 +112,8 @@ fun FloorPlanScreen(
         }
         return
     }
-    fun capacityFor(session: TableSession): Int = session.capacity()
+    fun capacityFor(session: TableSession): Int =
+        if (session.isSport && session.playerLimit > 0) session.playerLimit else session.totalSeats
     val selectedSeatNumber = uiState.selectedSeatNumber
     val isCurrentUserHost = currentSession.hostUserId == SupabaseClient.currentUserId()
 
@@ -127,7 +121,9 @@ fun FloorPlanScreen(
     var showCategoryDialog by remember { mutableStateOf(false) }
     var activityDescription by remember { mutableStateOf("") }
     var sportPlayerLimit by remember { mutableStateOf("") }
-    val isSportSession = currentSession.isSport || isSportCategory(currentVenue.category)
+    val isSportSession = currentSession.isSport || currentVenue.category.contains("sport", ignoreCase = true) || currentVenue.category.contains("padel", ignoreCase = true)
+    val isGameSession = isGameCategory(currentVenue.category)
+    val isHourlySession = isSportSession || isGameSession
     val zones = listOf("All Zones", "Glasshouse", "Indoor Lounge", "Outdoor Canopy")
 
     val subtotal = uiState.subtotal
@@ -148,6 +144,12 @@ fun FloorPlanScreen(
                         .padding(horizontal = 16.dp, vertical = 12.dp)
                 ) {
                     if (isCurrentUserHost) {
+                        Button(
+                            onClick = { onInviteFriends(currentSession.id) },
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                        ) {
+                            Text("Invite friends to this table")
+                        }
                         OutlinedButton(
                             onClick = { viewModel.endHostedSession(onNavigateBack) },
                             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
@@ -167,19 +169,25 @@ fun FloorPlanScreen(
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
                             )
-                            val playersNow = (currentSession.filledSeats + 1).coerceAtLeast(1)
-                            val courtShareNow = if (isSportSession && currentSession.courtPrice > 0) {
-                                (currentSession.courtPrice + playersNow - 1) / playersNow
-                            } else 0
                             Text(
-                                text = "Estimated total: Rp ${String.format("%,d", subtotal + courtShareNow).replace(',', '.')}",
+                                text = "Estimated total: Rp ${String.format("%,d", subtotal).replace(',', '.')}",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            if (courtShareNow > 0) {
+                            if (isHourlySession && currentSession.courtPrice > 0) {
+                                val players = (currentSession.filledSeats + 1).coerceAtLeast(1)
+                                val displayedPrice = if (currentSession.pricingMode == "PER_PERSON") {
+                                    currentSession.courtPrice
+                                } else {
+                                    (currentSession.courtPrice + players - 1) / players
+                                }
                                 Text(
-                                    text = "Court share now: Rp ${String.format("%,d", courtShareNow).replace(',', '.')} / player",
+                                    text = if (currentSession.pricingMode == "PER_PERSON") {
+                                        "${if (isSportSession) "Court" else "Game place"} price: Rp ${String.format("%,d", displayedPrice).replace(',', '.')} / person"
+                                    } else {
+                                        "${if (isSportSession) "Court" else "Game place"} share: Rp ${String.format("%,d", displayedPrice).replace(',', '.')} / person"
+                                    },
                                     fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.primary
                                 )
@@ -202,9 +210,10 @@ fun FloorPlanScreen(
                                     ) { onProceedToPreOrder(currentSession.id) }
                                 }
                             },
-                            enabled = !uiState.isSubmitting,
-                            modifier = Modifier.height(48.dp),
-                            shape = RoundedCornerShape(12.dp),
+                            enabled = !uiState.isSubmitting && !isCurrentUserHost,
+                            modifier = Modifier.height(40.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.primary,
                                 contentColor = MaterialTheme.colorScheme.onPrimary
@@ -220,7 +229,7 @@ fun FloorPlanScreen(
                                 Text(
                                     text = "Book Seat & Confirm →",
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 13.5.sp
+                                    fontSize = 12.sp
                                 )
                             }
                         }
@@ -235,7 +244,6 @@ fun FloorPlanScreen(
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
         ) {
-            // Header Image & Navigation
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -322,27 +330,11 @@ fun FloorPlanScreen(
 
             Column(modifier = Modifier.padding(16.dp)) {
 
-                // SECTION 1: INTERACTIVE FLOOR PLAN MAP (Choose Table)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
-                        Text(
-                            text = "Interactive Floor Plan Map",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontSize = 19.sp
-                        )
-                        Text(
-                            text = "Tap any table below to view its live seats & circle",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.primaryContainer
@@ -359,30 +351,12 @@ fun FloorPlanScreen(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Zone Filter
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(zones) { zone ->
-                        val isSelected = selectedZone == zone
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = { selectedZone = zone },
-                            label = { Text(zone, fontSize = 11.5.sp, fontWeight = FontWeight.Medium) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                            ),
-                            shape = RoundedCornerShape(20.dp)
-                        )
-                    }
-                }
-
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Floor Plan Tables Grid (Visual Layout)
                 val filteredSessions = if (selectedZone == "All Zones") {
                     allSessions
                 } else {
-                    allSessions.filter { it.locationArea.contains(selectedZone, ignoreCase = true) }
+                    allSessions.filter { it.locationArea.contains(selectedZone, ignoreCase = true) }.ifEmpty { allSessions }
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -450,6 +424,15 @@ fun FloorPlanScreen(
                                             color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1
                                         )
+                                        if (isHourlySession) {
+                                            val slot = listOf(session.availabilityStart, session.availabilityEnd).filter { it.isNotBlank() }.joinToString(" - ")
+                                            if (slot.isNotBlank()) Text(slot, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.primary)
+                                            if (session.courtPrice > 0) Text(
+                                                text = "Rp ${String.format("%,d", session.courtPrice).replace(',', '.')} ${if (session.pricingMode == "PER_PERSON") "per person" else "per hour"}",
+                                                fontSize = 10.5.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -462,7 +445,6 @@ fun FloorPlanScreen(
 
                 Spacer(modifier = Modifier.height(24.dp))
 
-                // SECTION 2: TABLE & REAL-TIME SEAT SELECTOR
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(18.dp),
@@ -514,103 +496,106 @@ fun FloorPlanScreen(
 
                         Spacer(modifier = Modifier.height(16.dp))
 
-                        // Visual Round Table Diagram with Seats
-                        val seatCount = capacityFor(currentSession)
-                        BoxWithConstraints(
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(170.dp)
+                                .height(if (isSportSession) 190.dp else 176.dp)
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(MaterialTheme.colorScheme.background)
+                                .background(
+                                    if (isSportSession) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                                    else MaterialTheme.colorScheme.background
+                                )
                         ) {
-                            val seatSize = if (seatCount > 8) 30.dp else 42.dp
-                            val radiusX = (maxWidth / 2 - seatSize).coerceAtLeast(0.dp)
-                            val radiusY = (maxHeight / 2 - seatSize).coerceAtLeast(0.dp)
-                            val centerX = maxWidth / 2 - seatSize / 2
-                            val centerY = maxHeight / 2 - seatSize / 2
-
-                            // Center Table
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.Center)
-                                    .size(90.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primaryContainer)
-                                    .border(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f), CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(
-                                        text = currentSession.tableNumber,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                    Text(
-                                        text = "${currentSession.filledSeats}/${capacityFor(currentSession)}",
-                                        fontSize = 10.sp,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            }
-
-                            (1..seatCount).forEach { seatNum ->
-                                val member = currentSession.memberAtSeat(seatNum)
+                            val seatCount = capacityFor(currentSession)
+                            @Composable
+                            fun SeatBubble(seatNum: Int, size: androidx.compose.ui.unit.Dp = 34.dp) {
+                                val member = currentSession.members.getOrNull(seatNum - 1)
                                 val isOccupied = member != null
                                 val isSelectedByMe = selectedSeatNumber == seatNum
-                                val angle = (-90.0 + 360.0 * (seatNum - 1) / seatCount) * PI / 180.0
-                                val x = centerX + radiusX * cos(angle).toFloat()
-                                val y = centerY + radiusY * sin(angle).toFloat()
-
                                 Box(
                                     modifier = Modifier
-                                        .offset(x = x, y = y)
-                                        .size(seatSize)
+                                        .size(size)
                                         .clip(CircleShape)
-                                        .background(
-                                            when {
-                                                isSelectedByMe -> MaterialTheme.colorScheme.primary
-                                                isOccupied -> Color(0xFF334155)
-                                                else -> BoothSuccess.copy(alpha = 0.15f)
-                                            }
-                                        )
+                                        .background(when {
+                                            isSelectedByMe -> MaterialTheme.colorScheme.primary
+                                            isOccupied -> Color(0xFF334155)
+                                            else -> BoothSuccess.copy(alpha = 0.15f)
+                                        })
                                         .border(
-                                            width = if (isSelectedByMe) 2.dp else 1.dp,
-                                            color = when {
+                                            if (isSelectedByMe) 2.dp else 1.dp,
+                                            when {
                                                 isSelectedByMe -> MaterialTheme.colorScheme.primary
                                                 isOccupied -> Color.Transparent
                                                 else -> BoothSuccess
                                             },
-                                            shape = CircleShape
+                                            CircleShape
                                         )
-                                        .clickable(enabled = !uiState.isSubmitting) {
-                                            if (!isOccupied) {
-                                                viewModel.selectSeat(seatNum)
-                                            }
+                                        .clickable(enabled = !uiState.isSubmitting && !isCurrentUserHost && !isOccupied) {
+                                            viewModel.selectSeat(seatNum)
                                         },
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    if (isOccupied) {
-                                        Text(
-                                            text = member?.initials ?: "P",
-                                            fontSize = if (seatCount > 8) 9.sp else 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.White
-                                        )
-                                    } else if (isSelectedByMe) {
-                                        Icon(
-                                            imageVector = Icons.Default.Check,
-                                            contentDescription = "Selected",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(if (seatCount > 8) 14.dp else 18.dp)
-                                        )
-                                    } else {
-                                        Text(
-                                            text = "#$seatNum",
-                                            fontSize = if (seatCount > 8) 8.sp else 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = BoothSuccess
-                                        )
+                                    Text(
+                                        text = when {
+                                            isOccupied -> member?.initials ?: "P"
+                                            isSelectedByMe -> "✓"
+                                            else -> "#$seatNum"
+                                        },
+                                        fontSize = if (seatNum > 9) 9.sp else 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isOccupied || isSelectedByMe) Color.White else BoothSuccess
+                                    )
+                                }
+                            }
+
+                            if (isSportSession) {
+                                Column(
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .fillMaxWidth(0.92f)
+                                        .height(166.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
+                                        .border(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    val firstHalf = (seatCount + 1) / 2
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        (1..firstHalf).forEach { SeatBubble(it, 32.dp) }
+                                    }
+                                    Box(
+                                        modifier = Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        ((firstHalf + 1)..seatCount).forEach { SeatBubble(it, 32.dp) }
+                                    }
+                                }
+                            } else {
+                                Column(
+                                    modifier = Modifier.align(Alignment.Center),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        (1..minOf(seatCount, 4)).forEach { SeatBubble(it) }
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(18.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(horizontal = 22.dp, vertical = 8.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            Text(currentSession.tableNumber, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                                            Text("${currentSession.filledSeats}/$seatCount", fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
+                                        }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        ((minOf(seatCount, 4) + 1)..seatCount).forEach { SeatBubble(it) }
                                     }
                                 }
                             }
@@ -618,7 +603,6 @@ fun FloorPlanScreen(
 
                         Spacer(modifier = Modifier.height(14.dp))
 
-                        // Interactive Seat Picker Pills
                         Text(
                             text = "Choose Your Seat:",
                             fontSize = 12.sp,
@@ -636,49 +620,49 @@ fun FloorPlanScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    seatRow.forEach { seatNum ->
-                                        val member = currentSession.memberAtSeat(seatNum)
-                                        val isOccupied = member != null
-                                        val isSelected = selectedSeatNumber == seatNum
+                                seatRow.forEach { seatNum ->
+                                val member = currentSession.members.getOrNull(seatNum - 1)
+                                val isOccupied = member != null
+                                val isSelected = selectedSeatNumber == seatNum
 
-                                        Surface(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clickable(enabled = !isOccupied && !uiState.isSubmitting) {
-                                                    viewModel.selectSeat(seatNum)
-                                                },
-                                            shape = RoundedCornerShape(10.dp),
-                                            color = when {
-                                                isSelected -> MaterialTheme.colorScheme.primary
-                                                isOccupied -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                                                else -> MaterialTheme.colorScheme.surface
-                                            },
-                                            border = BorderStroke(
-                                                width = 1.dp,
-                                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-                                            )
-                                        ) {
-                                            Column(
-                                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
-                                                horizontalAlignment = Alignment.CenterHorizontally
-                                            ) {
-                                                Text(
-                                                    text = "Seat #$seatNum",
-                                                    fontSize = 11.5.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimary else if (isOccupied) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
-                                                )
-                                                Text(
-                                                    text = if (isOccupied) (member?.name?.split(" ")?.first() ?: "Taken") else if (isSelected) "You" else "Available",
-                                                    fontSize = 10.sp,
-                                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f) else if (isOccupied) MaterialTheme.colorScheme.onSurfaceVariant else BoothSuccess
-                                                )
-                                            }
-                                        }
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable(enabled = !isOccupied && !isCurrentUserHost) {
+                                            viewModel.selectSeat(seatNum)
+                                        },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = when {
+                                        isSelected -> MaterialTheme.colorScheme.primary
+                                        isOccupied -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                                        else -> MaterialTheme.colorScheme.surface
+                                    },
+                                    border = BorderStroke(
+                                        width = 1.dp,
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                                    )
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Text(
+                                            text = "Seat #$seatNum",
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isSelected) MaterialTheme.colorScheme.onPrimary else if (isOccupied) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = if (isOccupied) (member?.name?.split(" ")?.first() ?: "Taken") else if (isSelected) "You" else "Available",
+                                            fontSize = 10.sp,
+                                            color = if (isSelected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f) else if (isOccupied) MaterialTheme.colorScheme.onSurfaceVariant else BoothSuccess
+                                        )
                                     }
                                     repeat(4 - seatRow.size) {
                                         Spacer(modifier = Modifier.weight(1f))
                                     }
+                                }
+                                }
                                 }
                             }
                         }

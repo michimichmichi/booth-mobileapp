@@ -51,6 +51,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -58,6 +59,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import org.umn.booth.data.model.capacity
@@ -91,6 +95,14 @@ fun VenueDetailScreen(
     LaunchedEffect(venueId) {
         viewModel.loadVenue(venueId)
     }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, venueId) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) viewModel.loadVenue(venueId)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
@@ -104,7 +116,7 @@ fun VenueDetailScreen(
                 androidx.compose.material3.CircularProgressIndicator()
             } else {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Venue unavailable. Check your connection and try again.")
+                    Text("Couldn’t load this. Try again.")
                     Spacer(modifier = Modifier.height(12.dp))
                     Button(onClick = { viewModel.loadVenue(venueId) }) { Text("Retry") }
                     TextButton(onClick = onNavigateBack) { Text("Go back") }
@@ -577,7 +589,6 @@ fun VenueDetailScreen(
                         title = tableSession.title,
                         hostName = tableSession.hostName,
                         hostRole = tableSession.hostRole,
-                        timeAgo = "Live now",
                         initials = tableSession.hostInitials,
                         seatsFilledText = "${tableSession.filledSeats} of ${tableSession.capacity()} Seats Filled",
                         filledAvatars = tableSession.members.map { it.initials },
@@ -606,7 +617,6 @@ private fun ActiveOpenTableCard(
     title: String,
     hostName: String,
     hostRole: String,
-    timeAgo: String,
     initials: String,
     seatsFilledText: String,
     filledAvatars: List<String>,
@@ -621,7 +631,7 @@ private fun ActiveOpenTableCard(
         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(12.dp)) {
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -649,21 +659,32 @@ private fun ActiveOpenTableCard(
                     )
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = badgeBg
-                ) {
-                    Text(
-                        text = badge,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = badgeColor,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                if (!badge.equals("Published", ignoreCase = true)) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = badgeBg
+                    ) {
+                        Text(
+                            text = badge,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = badgeColor,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+                    TextButton(
+                        onClick = onJoinClick,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier.height(32.dp)
+                    ) {
+                        Text("Join", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             Text(
                 text = title,
@@ -672,7 +693,7 @@ private fun ActiveOpenTableCard(
                 color = MaterialTheme.colorScheme.onSurface
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             Row(
                 modifier = Modifier
@@ -710,21 +731,9 @@ private fun ActiveOpenTableCard(
                         maxLines = 1
                     )
                 }
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer
-                ) {
-                    Text(
-                        text = timeAgo,
-                        fontSize = 10.sp,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
-                    )
-                }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             Text(
                 text = seatsFilledText,
@@ -735,19 +744,19 @@ private fun ActiveOpenTableCard(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Start,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     filledAvatars.forEach { av ->
-                        InitialsAvatar(initials = av, size = 30.dp, backgroundColor = Color(0xFF1E293B))
+                        InitialsAvatar(initials = av, size = 28.dp, backgroundColor = Color(0xFF1E293B))
                     }
                     repeat(emptySeatsCount) {
                         Box(
                             modifier = Modifier
-                                .size(30.dp)
+                                .size(28.dp)
                                 .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
@@ -755,21 +764,9 @@ private fun ActiveOpenTableCard(
                         }
                     }
                 }
-
-                Button(
-                    onClick = onJoinClick,
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    ),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-                ) {
-                    Text("Join Table 👥", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onPrimary)
-                }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),

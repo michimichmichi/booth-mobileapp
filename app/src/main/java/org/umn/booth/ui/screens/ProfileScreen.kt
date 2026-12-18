@@ -34,7 +34,6 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.AlertDialog
@@ -69,7 +68,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
-import org.umn.booth.data.network.SupabaseClient
 import org.umn.booth.data.model.Venue
 import org.umn.booth.data.repository.BoothRepository
 import coil.compose.AsyncImage
@@ -91,10 +89,10 @@ fun ProfileScreen(
     onReservationsClick: () -> Unit,
     onCommunityClick: () -> Unit,
     onFriendsClick: () -> Unit = {},
+    onSavedVenueClick: (String) -> Unit = {},
     onSignOutClick: () -> Unit,
     onAccountUpdated: (String, String) -> Unit = { _, _ -> },
     onProfilePhotoUpdated: (Bitmap) -> Unit = {},
-    onMerchantModeClick: () -> Unit = {},
     darkTheme: Boolean = false,
     onDarkThemeChange: (Boolean) -> Unit = {}
 ) {
@@ -113,6 +111,28 @@ fun ProfileScreen(
     var communityCount by remember { mutableStateOf<Int?>(null) }
     var savedVenues by remember { mutableStateOf<List<Venue>>(emptyList()) }
 
+    LaunchedEffect(repository.currentUserId()) {
+        if (repository.isAuthenticated()) {
+            repository.getCurrentProfile()?.let { profile ->
+                val loadedName = profile.first.trim()
+                val loadedEmail = profile.second.trim()
+                val resolvedName = loadedName.ifBlank { userName }
+                val resolvedEmail = loadedEmail.ifBlank { userEmail }
+                if (resolvedName != userName || !resolvedEmail.equals(userEmail, ignoreCase = true)) {
+                    onAccountUpdated(resolvedName, resolvedEmail)
+                }
+            }
+            val avatarUrl = repository.getCurrentProfileAvatarUrl()
+            if (!avatarUrl.isNullOrBlank()) {
+                val loadedBitmap = repository.downloadImageBitmap(avatarUrl)
+                if (loadedBitmap != null) {
+                    displayedProfileBitmap = loadedBitmap
+                    onProfilePhotoUpdated(loadedBitmap)
+                }
+            }
+        }
+    }
+
     LaunchedEffect(showEditAccount) {
         if (showEditAccount) {
             editName = userName
@@ -121,12 +141,12 @@ fun ProfileScreen(
     }
 
     LaunchedEffect(userEmail) {
-        if (SupabaseClient.isAuthenticated()) {
+        if (repository.isAuthenticated()) {
             val venues = repository.getVenues()
             val savedIds = org.umn.booth.data.local.savedVenuesPrefs(context).all
                 .filterValues { it == true }.keys
             savedVenues = venues.filter { it.id in savedIds }
-            val userId = SupabaseClient.currentUserId()
+            val userId = repository.currentUserId()
             joinedTablesCount = repository.getAllReservations().count {
                 it.status != "CANCELLED" && (userId == null || it.userId == userId)
             }
@@ -140,7 +160,7 @@ fun ProfileScreen(
     ) { uri ->
         if (uri != null) {
             if (displayedProfileBitmap == null) {
-                profileMessage = "A registered profile photo is required before changing it."
+                profileMessage = "Add a profile photo first."
             } else {
                 isCheckingPhoto = true
                 profileMessage = "Checking the new photo..."
@@ -157,7 +177,7 @@ fun ProfileScreen(
                             }.getOrNull()
                         }
                         if (candidate == null) {
-                            profileMessage = "That image could not be opened."
+                            profileMessage = "This image couldn’t be opened."
                             return@launch
                         }
                         val comparison = withContext(Dispatchers.Default) {
@@ -165,16 +185,18 @@ fun ProfileScreen(
                         }
                         if (!comparison.isMatch) {
                             profileMessage = "Photo not changed. The face does not match your registered profile."
+                        } else if (!repository.isOnline()) {
+                            profileMessage = "Offline"
                         } else {
                             val imageUrl = withContext(Dispatchers.IO) {
-                                SupabaseClient.uploadProfileImage(userEmail, candidate)
+                                repository.uploadProfileImage(userEmail, candidate)
                             }
-                            if (imageUrl != null && SupabaseClient.saveProfileAvatar(imageUrl)) {
+                            if (imageUrl != null && repository.saveProfileAvatar(imageUrl)) {
                                 displayedProfileBitmap = candidate
                                 onProfilePhotoUpdated(candidate)
                                 profileMessage = "Profile photo updated after face matching."
                             } else {
-                                profileMessage = "Face matched, but the photo could not be saved."
+                                profileMessage = "Couldn’t save your profile photo. Try again."
                             }
                         }
                     } finally {
@@ -461,7 +483,13 @@ fun ProfileScreen(
                     } else {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             savedVenues.forEach { venue ->
-                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onSavedVenueClick(venue.id) }
+                                        .padding(vertical = 2.dp)
+                                ) {
                                     AsyncImage(model = venue.imageUrl ?: venue.imageRes, contentDescription = venue.name, contentScale = ContentScale.Crop, modifier = Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)))
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
@@ -492,33 +520,6 @@ fun ProfileScreen(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onMerchantModeClick() }
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Default.Storefront, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Switch to Merchant Mode", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = MaterialTheme.colorScheme.onSurface)
-                                Text("Manage cafe seats and bookings", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color(0xFF94A3B8), modifier = Modifier.size(20.dp))
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.surfaceVariant))
-                        Spacer(modifier = Modifier.height(12.dp))
-
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -574,16 +575,20 @@ fun ProfileScreen(
                             profileMessage = "Enter a valid email address."
                             return@Button
                         }
+                        if (!repository.isOnline()) {
+                            profileMessage = "Offline"
+                            return@Button
+                        }
                         isSavingAccount = true
                         scope.launch {
-                            val saved = SupabaseClient.updateCurrentProfile(editName.trim(), editEmail.trim())
+                            val saved = repository.updateCurrentProfile(editName.trim(), editEmail.trim())
                             isSavingAccount = false
                             if (saved) {
                                 onAccountUpdated(editName.trim(), editEmail.trim())
                                 showEditAccount = false
                                 profileMessage = "Account details updated."
                             } else {
-                                profileMessage = "Account details could not be saved."
+                                profileMessage = "Couldn’t save your account details. Try again."
                             }
                         }
                     },

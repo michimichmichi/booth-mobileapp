@@ -109,7 +109,6 @@ fun FaceVerificationScreen(
     val context = LocalContext.current
     BackHandler(enabled = isCompleting) { }
 
-    // Real-time camera capture for face verification
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicturePreview()
     ) { bitmap ->
@@ -119,7 +118,7 @@ fun FaceVerificationScreen(
             verificationState = VerificationState.MATCHING
         } else {
             liveFaceBitmap = null
-            aiErrorMessage = "No camera image was captured. Try again."
+            aiErrorMessage = "No photo was captured. Try again."
             verificationState = VerificationState.READY
         }
     }
@@ -131,11 +130,11 @@ fun FaceVerificationScreen(
             try {
                 cameraLauncher.launch(null)
             } catch (e: Exception) {
-                aiErrorMessage = "Camera capture could not be started."
+                aiErrorMessage = "Couldn’t start the camera."
                 verificationState = VerificationState.READY
             }
         } else {
-            aiErrorMessage = "Camera permission is required for face verification."
+                aiErrorMessage = "Camera permission is required."
             verificationState = VerificationState.READY
         }
     }
@@ -143,7 +142,7 @@ fun FaceVerificationScreen(
     fun triggerRealtimeCamera() {
         if (verificationState != VerificationState.READY || isCompleting) return
         if (profileBitmap == null) {
-            aiErrorMessage = "A profile photo is required before face verification. Go back and add one."
+                aiErrorMessage = "Add a profile photo first."
             return
         }
         aiErrorMessage = null
@@ -152,7 +151,7 @@ fun FaceVerificationScreen(
             try {
                 cameraLauncher.launch(null)
             } catch (e: Exception) {
-                aiErrorMessage = "Camera capture could not be started."
+                aiErrorMessage = "Couldn’t start the camera."
                 verificationState = VerificationState.READY
             }
         } else {
@@ -160,7 +159,6 @@ fun FaceVerificationScreen(
         }
     }
 
-    // Real AI Computer Vision & Facial Geometry Matching
     LaunchedEffect(verificationState) {
         if (verificationState == VerificationState.MATCHING) {
             statusText = "AI Engine: Analyzing facial geometry & landmarks..."
@@ -185,19 +183,18 @@ fun FaceVerificationScreen(
                 } else {
                     liveFaceBitmap = null
                     aiErrorMessage = comparison.summary
-                    statusText = "AI Face Detection Failed"
+                statusText = "Face detection failed."
                     matchProgress = 0f
                     verificationState = VerificationState.READY
                 }
             } else {
                 liveFaceBitmap = null
-                aiErrorMessage = "No camera image was captured. Try again."
+                aiErrorMessage = "No photo was captured. Try again."
                 verificationState = VerificationState.READY
             }
         }
     }
 
-    // Infinite transition for the futuristic scanning line
     val infiniteTransition = rememberInfiniteTransition(label = "scanner")
     val scanLineY by infiniteTransition.animateFloat(
         initialValue = 0.1f,
@@ -386,7 +383,6 @@ fun FaceVerificationScreen(
                 .padding(horizontal = 24.dp, vertical = 8.dp)
         ) {
 
-            // Step Indicator
             Box(
                 modifier = Modifier
                     .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(12.dp))
@@ -442,7 +438,6 @@ fun FaceVerificationScreen(
                 Spacer(modifier = Modifier.height(12.dp))
             }
 
-            // DUAL COMPARISON CARD (Profile Photo vs Real-time Face)
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
@@ -463,7 +458,6 @@ fun FaceVerificationScreen(
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Left: Registered Profile Picture
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Box(
                                 modifier = Modifier
@@ -496,7 +490,6 @@ fun FaceVerificationScreen(
                             )
                         }
 
-                        // Center: Match Indicator
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             if (verificationState == VerificationState.VERIFIED) {
                                 Box(
@@ -528,7 +521,6 @@ fun FaceVerificationScreen(
                             }
                         }
 
-                        // Right: Real-time Camera Capture
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Box(
                                 modifier = Modifier
@@ -579,7 +571,6 @@ fun FaceVerificationScreen(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    // Progress / Status indicator
                     LinearProgressIndicator(
                         progress = { matchProgress },
                         modifier = Modifier
@@ -605,7 +596,6 @@ fun FaceVerificationScreen(
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            // CAMERA VIEWFINDER / SCANNER OVAL
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -615,7 +605,6 @@ fun FaceVerificationScreen(
                     .clickable(enabled = verificationState == VerificationState.READY && !isCompleting) { triggerRealtimeCamera() },
                 contentAlignment = Alignment.Center
             ) {
-                // If user has a live face photo, show it inside the scanner box
                 if (liveFaceBitmap != null) {
                     Image(
                         bitmap = liveFaceBitmap!!.asImageBitmap(),
@@ -625,7 +614,6 @@ fun FaceVerificationScreen(
                     )
                 }
 
-                // Oval biometric reticle overlay
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val ovalWidth = size.width * 0.58f
                     val ovalHeight = size.height * 0.76f
@@ -648,7 +636,6 @@ fun FaceVerificationScreen(
                         )
                     )
 
-                    // Draw moving scanning laser line when matching
                     if (verificationState == VerificationState.MATCHING) {
                         val lineY = top + (ovalHeight * scanLineY)
                         drawLine(

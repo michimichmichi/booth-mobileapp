@@ -1,5 +1,4 @@
--- Removes the demo records inserted by demo_seed.sql.
--- Run only if you want a clean database. User-created records with other IDs are preserved.
+-- Remove demo seed records only.
 
 delete from public.merchant_accounts
 where user_id in (

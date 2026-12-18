@@ -1,5 +1,4 @@
--- Run this after manually deleting public.table_sessions.
--- Requires public.venues and public.merchant_accounts to already exist.
+-- Run after table_sessions is removed.
 
 begin;
 
