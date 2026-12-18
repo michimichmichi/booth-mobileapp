@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Check
@@ -50,6 +51,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -60,6 +63,7 @@ import org.umn.booth.data.model.TableInvitation
 import org.umn.booth.data.model.TableSession
 import org.umn.booth.ui.components.InitialsAvatar
 import org.umn.booth.ui.theme.BoothSuccess
+import coil.compose.AsyncImage
 
 @Composable
 fun FriendsScreen(
@@ -93,7 +97,7 @@ fun FriendsScreen(
     var inviteTableVenueName by remember { mutableStateOf("") }
     var inviteFriendId by remember { mutableStateOf<String?>(null) }
     val friends = remember { mutableStateListOf<String>() }
-    var profiles by remember { mutableStateOf<Map<String, Pair<String, String>>>(emptyMap()) }
+    var profiles by remember { mutableStateOf<Map<String, org.umn.booth.data.model.FriendProfile>>(emptyMap()) }
 
     suspend fun reloadFriends() {
         friends.clear()
@@ -102,8 +106,8 @@ fun FriendsScreen(
         profiles = loadedProfiles
         pendingInvitations = repository.getPendingTableInvitations().map { invitation ->
             val inviterProfile = loadedProfiles[invitation.inviterId]
-            val profileName = inviterProfile?.first?.trim().orEmpty()
-            val profileEmail = inviterProfile?.second?.substringBefore("@")?.trim().orEmpty()
+            val profileName = inviterProfile?.name?.trim().orEmpty()
+            val profileEmail = inviterProfile?.email?.substringBefore("@")?.trim().orEmpty()
             invitation.copy(hostName = profileName.ifBlank { profileEmail }.ifBlank { invitation.hostName })
         }
     }
@@ -322,12 +326,21 @@ fun FriendsScreen(
             }
             items(friends) { id ->
                 val profile = profiles[id]
-                val name = profile?.first?.takeIf { it.isNotBlank() } ?: profile?.second?.substringBefore("@")?.takeIf { it.isNotBlank() } ?: "Friend ${id.take(8)}"
+                val name = profile?.name?.takeIf { it.isNotBlank() } ?: profile?.email?.substringBefore("@")?.takeIf { it.isNotBlank() } ?: "Friend ${id.take(8)}"
                 val initials = name.split(" ").filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }.ifBlank { id.take(2).uppercase() }
                 Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
                     Column(Modifier.padding(12.dp)) {
                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            InitialsAvatar(initials = initials, size = 38.dp, backgroundColor = BoothSuccess)
+                            if (!profile?.avatarUrl.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = profile?.avatarUrl,
+                                    contentDescription = "$name profile photo",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(38.dp).clip(CircleShape)
+                                )
+                            } else {
+                                InitialsAvatar(initials = initials, size = 38.dp, backgroundColor = BoothSuccess)
+                            }
                             Spacer(Modifier.width(10.dp))
                             Column { Text(name, fontWeight = FontWeight.Bold); Text("BOOTH friend", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         }

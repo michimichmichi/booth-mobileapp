@@ -23,6 +23,7 @@ import org.umn.booth.data.model.TableSession
 import org.umn.booth.data.model.MenuItem
 import org.umn.booth.data.model.CommunityCircle
 import org.umn.booth.data.model.TableInvitation
+import org.umn.booth.data.model.FriendProfile
 import org.umn.booth.R
 import org.umn.booth.BuildConfig
 import android.graphics.Bitmap
@@ -750,12 +751,12 @@ object SupabaseClient {
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { emptyList() }
     }
 
-    suspend fun getFriendProfiles(): Map<String, Pair<String, String>> {
+    suspend fun getFriendProfiles(): Map<String, FriendProfile> {
         val ids = getFriendUserIds()
         if (ids.isEmpty() || !isConfigured()) return emptyMap()
         return try {
             val filter = ids.joinToString(",")
-            val response = httpClient.get("$supabaseUrl/rest/v1/profiles?id=in.($filter)&select=id,full_name,email") {
+            val response = httpClient.get("$supabaseUrl/rest/v1/profiles?id=in.($filter)&select=id,full_name,email,avatar_url") {
                 header("apikey", supabaseAnonKey); header("Authorization", "Bearer ${bearerToken()}")
             }
             if (response.status.value !in 200..299) return emptyMap()
@@ -764,7 +765,9 @@ object SupabaseClient {
                 for (index in 0 until rows.length()) {
                     val row = rows.getJSONObject(index)
                     val id = row.optString("id")
-                    if (id.isNotBlank()) put(id, Pair(row.optString("full_name"), row.optString("email")))
+                    if (id.isNotBlank()) {
+                        put(id, FriendProfile(row.optString("full_name"), row.optString("email"), nullableString(row, "avatar_url")))
+                    }
                 }
             }
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { emptyMap() }

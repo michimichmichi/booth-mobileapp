@@ -42,6 +42,12 @@ data class TableMember(
     val userId: String? = null
 )
 
+data class FriendProfile(
+    val name: String,
+    val email: String,
+    val avatarUrl: String? = null
+)
+
 data class TableSession(
     val id: String,
     val venueId: String,

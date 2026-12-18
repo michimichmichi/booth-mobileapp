@@ -92,7 +92,7 @@ class BoothRepository(context: Context) {
         SupabaseClient.getFriendUserIds()
     }
 
-    suspend fun getFriendProfiles(): Map<String, Pair<String, String>> = withContext(Dispatchers.IO) {
+    suspend fun getFriendProfiles(): Map<String, org.umn.booth.data.model.FriendProfile> = withContext(Dispatchers.IO) {
         SupabaseClient.getFriendProfiles()
     }
 
