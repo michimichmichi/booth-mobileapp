@@ -432,7 +432,8 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
                             initials = parts[1],
                             isHost = parts[2].toBoolean(),
                             seatNumber = parts[3].toIntOrNull() ?: 1,
-                            paymentStatus = parts.getOrNull(4) ?: "PENDING"
+                            paymentStatus = parts.getOrNull(4) ?: "PENDING",
+                            userId = parts.getOrNull(5)?.takeIf { it.isNotBlank() }
                         )
                     } else null
                 }
@@ -485,7 +486,8 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
                             initials = parts[1],
                             isHost = parts[2].toBoolean(),
                             seatNumber = parts[3].toIntOrNull() ?: 1,
-                            paymentStatus = parts.getOrNull(4) ?: "PENDING"
+                            paymentStatus = parts.getOrNull(4) ?: "PENDING",
+                            userId = parts.getOrNull(5)?.takeIf { it.isNotBlank() }
                         )
                     } else null
                 }
@@ -609,7 +611,8 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
                             initials = parts[1],
                             isHost = parts[2].toBoolean(),
                             seatNumber = parts[3].toIntOrNull() ?: 1,
-                            paymentStatus = parts.getOrNull(4) ?: "PENDING"
+                            paymentStatus = parts.getOrNull(4) ?: "PENDING",
+                            userId = parts.getOrNull(5)?.takeIf { it.isNotBlank() }
                         )
                     } else null
                 }
@@ -797,7 +800,7 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
             put("availability_start", session.availabilityStart)
             put("availability_end", session.availabilityEnd)
             put("tags", session.tags.joinToString("|||"))
-            put("members", session.members.joinToString(";;;") { "${it.name}:::${it.initials}:::${it.isHost}:::${it.seatNumber}:::${it.paymentStatus}" })
+            put("members", session.members.joinToString(";;;") { "${it.name}:::${it.initials}:::${it.isHost}:::${it.seatNumber}:::${it.paymentStatus}:::${it.userId.orEmpty()}" })
         }
         db.insertWithOnConflict(TABLE_SESSIONS, null, cv, SQLiteDatabase.CONFLICT_REPLACE)
     }
@@ -814,7 +817,8 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
                 name = guestName,
                 initials = guestInitials,
                 isHost = becomesHost,
-                seatNumber = seatNumber
+                seatNumber = seatNumber,
+                userId = hostUserId
             )
         )
         val newFilledSeats = updatedMembers.size.coerceAtMost(capacity)
@@ -838,7 +842,7 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
             put("host_role", updatedSession.hostRole)
             put("host_user_id", updatedSession.hostUserId)
             put("opened_at", updatedSession.openedAt)
-            put("members", updatedMembers.joinToString(";;;") { "${it.name}:::${it.initials}:::${it.isHost}:::${it.seatNumber}" })
+            put("members", updatedMembers.joinToString(";;;") { "${it.name}:::${it.initials}:::${it.isHost}:::${it.seatNumber}:::${it.paymentStatus}:::${it.userId.orEmpty()}" })
         }
         db.update(TABLE_SESSIONS, cv, "id = ?", arrayOf(sessionId))
         return updatedSession
@@ -850,7 +854,7 @@ class BoothDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE
             if (it.seatNumber == seatNumber) it.copy(paymentStatus = "PAID") else it
         }
         val cv = ContentValues().apply {
-            put("members", updatedMembers.joinToString(";;;") { "${it.name}:::${it.initials}:::${it.isHost}:::${it.seatNumber}:::${it.paymentStatus}" })
+            put("members", updatedMembers.joinToString(";;;") { "${it.name}:::${it.initials}:::${it.isHost}:::${it.seatNumber}:::${it.paymentStatus}:::${it.userId.orEmpty()}" })
         }
         writableDatabase.update(TABLE_SESSIONS, cv, "id = ?", arrayOf(sessionId))
         return getTableSessionById(sessionId)

@@ -559,7 +559,8 @@ object SupabaseClient {
             initials = value.optString("initials"),
             isHost = value.optBoolean("is_host"),
             seatNumber = value.optInt("seat_number"),
-            paymentStatus = value.optString("payment_status", "PENDING")
+            paymentStatus = value.optString("payment_status", "PENDING"),
+            userId = nullableString(value, "user_id")
         )
     }
 
@@ -1180,6 +1181,7 @@ object SupabaseClient {
                         put("is_host", member.isHost)
                         put("seat_number", member.seatNumber)
                         put("payment_status", member.paymentStatus)
+                        member.userId?.let { put("user_id", it) }
                     }
                 }))
             }

@@ -38,7 +38,8 @@ data class TableMember(
     val initials: String,
     val isHost: Boolean = false,
     val seatNumber: Int,
-    val paymentStatus: String = "PENDING"
+    val paymentStatus: String = "PENDING",
+    val userId: String? = null
 )
 
 data class TableSession(

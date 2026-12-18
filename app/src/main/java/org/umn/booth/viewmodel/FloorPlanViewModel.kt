@@ -150,7 +150,12 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 _uiState.update { it.copy(isSubmitting = false) }
                 return@launch
             }
-            if (currentSession.hostUserId == SupabaseClient.currentUserId()) {
+            val currentUserId = SupabaseClient.currentUserId()
+            if (currentUserId != null && currentSession.members.any { it.userId == currentUserId }) {
+                _uiState.update { it.copy(isSubmitting = false, errorMessage = "You have already reserved a seat at this table.") }
+                return@launch
+            }
+            if (currentSession.hostUserId == currentUserId) {
                 _uiState.update { it.copy(isSubmitting = false, errorMessage = "You are already hosting this session. Invite others to join instead.") }
                 return@launch
             }
@@ -190,7 +195,7 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 isPaid = false,
                 totalAmount = state.subtotal + courtCharge,
                 itemsSummary = if (courtCharge > 0) "$summary · Court booking Rp ${String.format("%,d", courtCharge).replace(',', '.')}" else summary,
-                userId = SupabaseClient.currentUserId(),
+                userId = currentUserId,
                 venueId = state.venue?.id ?: currentSession.venueId
             )
             PendingBookingStore.current = PendingBooking(
@@ -198,7 +203,7 @@ class FloorPlanViewModel(application: Application) : AndroidViewModel(applicatio
                 seatNumber = selectedSeatNumber,
                 guestName = guestName,
                 guestInitials = guestInitials,
-                hostUserId = SupabaseClient.currentUserId(),
+                hostUserId = currentUserId,
                 isSport = sportSession,
                 sportPlayerLimit = effectiveSportLimit,
                 tableCategories = tableCategories,
